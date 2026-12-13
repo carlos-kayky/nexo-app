@@ -1101,9 +1101,22 @@ export async function dispatchSupabaseApi(rawPath, options = {}) {
 
   if (method === "POST" && path === "/api/auth/password") {
     const session = await requireSession();
+    const currentPassword = String(body.current_password || "");
     const password = String(body.password || "");
+    if (!currentPassword) throw new Error("Informe sua senha atual para confirmar a alteração.");
     if (password.length < 8) throw new Error("A nova senha deve ter pelo menos 8 caracteres.");
-    await sbAuthFetch("/auth/v1/user", { password }, session.access_token, "PUT");
+    if (password === currentPassword) throw new Error("A nova senha deve ser diferente da senha atual.");
+    let freshSession = session;
+    try {
+      const verified = await sbAuthFetch("/auth/v1/token?grant_type=password", {
+        email: session.user.email,
+        password: currentPassword,
+      });
+      freshSession = saveAuthPayload(verified) || session;
+    } catch {
+      throw new Error("Senha atual incorreta.");
+    }
+    await sbAuthFetch("/auth/v1/user", { password }, freshSession.access_token, "PUT");
     return { updated: true };
   }
 

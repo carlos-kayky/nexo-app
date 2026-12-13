@@ -306,10 +306,29 @@ def dispatch(
                 raise ApiError("Já existe senha configurada. Faça login antes de alterar.", HTTPStatus.UNAUTHORIZED)
             username = str(data.get("username") or "").strip()
             password = str(data.get("password") or "")
+            if configured:
+                current_password = str(data.get("current_password") or "")
+                if not current_password:
+                    raise ApiError("Informe sua senha atual para confirmar a alteração.", HTTPStatus.BAD_REQUEST)
+                try:
+                    verified = auth.authenticate_user(
+                        session_user["username"],
+                        current_password,
+                        db_path=db_path,
+                        rate_key=client_ip,
+                    )
+                except PermissionError as exc:
+                    raise ApiError(str(exc), HTTPStatus.TOO_MANY_REQUESTS) from exc
+                if not verified:
+                    raise ApiError("Senha atual incorreta.", HTTPStatus.UNAUTHORIZED)
+                if password == current_password:
+                    raise ApiError("A nova senha deve ser diferente da senha atual.", HTTPStatus.BAD_REQUEST)
             try:
                 user_info = auth.setup_user(username, password, db_path=db_path, allow_replace=bool(session_user))
             except PermissionError as exc:
                 raise ApiError(str(exc), HTTPStatus.FORBIDDEN) from exc
+            if configured:
+                auth.revoke_all_sessions(db_path)
             new_token = auth.create_session(user_info["id"], db_path=db_path, user_agent=user_agent)
             cookie = auth.build_session_cookie(new_token, is_https=is_https)
             return json_resp(

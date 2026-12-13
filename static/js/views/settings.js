@@ -101,6 +101,17 @@ export async function renderSettings(container, ctx) {
                  </div>`
               : ""
           }
+          ${
+            authStatus.auth_configured
+              ? `<div class="field field-full">
+                   <label for="sa-current-pass">Senha atual</label>
+                   <div class="password-wrap">
+                     <input id="sa-current-pass" type="password" class="input" autocomplete="current-password" required placeholder="••••••••" />
+                     <button type="button" id="sa-current-pass-toggle" class="password-toggle" aria-label="Mostrar senha" aria-pressed="false">${icon("eye", 16)}</button>
+                   </div>
+                 </div>`
+              : ""
+          }
           <div class="field">
             <label for="sa-pass">Nova senha (mín. 8 caracteres)</label>
             <div class="password-wrap">
@@ -115,7 +126,7 @@ export async function renderSettings(container, ctx) {
               <button type="button" id="sa-pass-confirm-toggle" class="password-toggle" aria-label="Mostrar senha" aria-pressed="false">${icon("eye", 16)}</button>
             </div>
           </div>
-          <div class="field-full form-actions" style="margin-top:4px;">
+          <div class="field-full form-actions" style="margin-top:0;">
             <button type="submit" class="btn btn-primary">${authStatus.auth_configured ? "Atualizar senha" : "Ativar proteção por senha"}</button>
           </div>
         </form>
@@ -181,6 +192,7 @@ export async function renderSettings(container, ctx) {
     </div>
   `;
 
+  bindPasswordToggle(container.querySelector("#sa-current-pass"), container.querySelector("#sa-current-pass-toggle"));
   bindPasswordToggle(container.querySelector("#sa-pass"), container.querySelector("#sa-pass-toggle"));
   bindPasswordToggle(container.querySelector("#sa-pass-confirm"), container.querySelector("#sa-pass-confirm-toggle"));
 
@@ -207,8 +219,14 @@ export async function renderSettings(container, ctx) {
 
   container.querySelector("#set-auth-form").addEventListener("submit", async (e) => {
     e.preventDefault();
+    const currentPassEl = container.querySelector("#sa-current-pass");
+    const currentPass = currentPassEl ? currentPassEl.value : "";
     const pass = container.querySelector("#sa-pass").value;
     const confirmPass = container.querySelector("#sa-pass-confirm").value;
+    if (authStatus.auth_configured && !currentPass) {
+      showToast("Informe sua senha atual para confirmar a alteração.", "warning");
+      return;
+    }
     if (pass.length < 8) {
       showToast("A nova senha deve ter pelo menos 8 caracteres.", "warning");
       return;
@@ -217,11 +235,15 @@ export async function renderSettings(container, ctx) {
       showToast("A confirmação da senha não confere.", "warning");
       return;
     }
+    if (authStatus.auth_configured && pass === currentPass) {
+      showToast("A nova senha deve ser diferente da senha atual.", "warning");
+      return;
+    }
     try {
       if (sbMode) {
         await api("/api/auth/password", {
           method: "POST",
-          body: { password: pass },
+          body: { current_password: currentPass, password: pass },
         });
         showToast("Senha atualizada com sucesso!", "success");
       } else {
@@ -229,10 +251,11 @@ export async function renderSettings(container, ctx) {
           method: "POST",
           body: {
             username: container.querySelector("#sa-user").value.trim(),
+            current_password: currentPass,
             password: pass,
           },
         });
-        showToast("Proteção por senha configurada!", "success");
+        showToast(authStatus.auth_configured ? "Senha atualizada com sucesso!" : "Proteção por senha configurada!", "success");
       }
       await ctx.refreshBootstrap();
       await renderSettings(container, ctx);

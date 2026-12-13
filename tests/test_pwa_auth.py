@@ -186,6 +186,60 @@ class TestPwaAssetsAndAuth(unittest.TestCase):
         )
         self.assertEqual(st_after, 401)
 
+        # Troca de senha exige senha atual válida e revoga sessões antigas
+        st_relogin, h_relogin, _ = self.call_api(
+            "POST",
+            "/api/auth/login",
+            {"username": "consultor", "password": "SenhaForte123"},
+            remote_mode=True,
+        )
+        self.assertEqual(st_relogin, 200)
+        relogin_cookie = h_relogin["Set-Cookie"].split(";")[0]
+
+        st_wrong_cur, _, _ = self.call_api(
+            "POST",
+            "/api/auth/setup",
+            {"username": "consultor", "current_password": "Errada123", "password": "NovaSenhaForte9"},
+            headers={"Cookie": relogin_cookie},
+            remote_mode=True,
+        )
+        self.assertEqual(st_wrong_cur, 401)
+
+        st_changed, _, _ = self.call_api(
+            "POST",
+            "/api/auth/setup",
+            {"username": "consultor", "current_password": "SenhaForte123", "password": "NovaSenhaForte9"},
+            headers={"Cookie": relogin_cookie},
+            remote_mode=True,
+        )
+        self.assertEqual(st_changed, 201)
+
+        # Sessão anterior é invalidada após troca de senha
+        st_old_sess, _, _ = self.call_api(
+            "GET",
+            "/api/clients",
+            headers={"Cookie": relogin_cookie},
+            remote_mode=True,
+        )
+        self.assertEqual(st_old_sess, 401)
+
+        # Senha antiga não entra mais; nova senha entra
+        st_old_pwd, _, _ = self.call_api(
+            "POST",
+            "/api/auth/login",
+            {"username": "consultor", "password": "SenhaForte123"},
+            remote_mode=True,
+        )
+        self.assertEqual(st_old_pwd, 401)
+
+        st_new_pwd, _, _ = self.call_api(
+            "POST",
+            "/api/auth/login",
+            {"username": "consultor", "password": "NovaSenhaForte9"},
+            remote_mode=True,
+        )
+        self.assertEqual(st_new_pwd, 200)
+
     def test_vercel_security_headers_and_csp(self) -> None:
         vercel_cfg = json.loads((ROOT_DIR / "vercel.json").read_text(encoding="utf-8"))
         global_rule = next(
