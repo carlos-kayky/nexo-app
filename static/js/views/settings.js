@@ -1,6 +1,17 @@
 import { api, downloadSupabaseBackupJson, esc, isSupabaseMode, showToast } from "../api.js";
 import { icon } from "../icons.js";
 
+function bindPasswordToggle(inputEl, toggleBtn) {
+  if (!inputEl || !toggleBtn) return;
+  toggleBtn.addEventListener("click", () => {
+    const showing = inputEl.type === "text";
+    inputEl.type = showing ? "password" : "text";
+    toggleBtn.innerHTML = icon(showing ? "eye" : "eyeOff", 16);
+    toggleBtn.setAttribute("aria-label", showing ? "Mostrar senha" : "Ocultar senha");
+    toggleBtn.setAttribute("aria-pressed", String(!showing));
+  });
+}
+
 export async function renderSettings(container, ctx) {
   const [authStatus, dashData] = await Promise.all([api("/api/auth/status"), api("/api/dashboard")]);
   const settings = ctx.bootstrap.settings;
@@ -10,6 +21,16 @@ export async function renderSettings(container, ctx) {
   const isStandalone =
     window.matchMedia("(display-mode: standalone)").matches || window.navigator.standalone === true;
   const canInstall = Boolean(ctx.pwa?.deferredPrompt);
+
+  const accountBadge = sbMode
+    ? `<span class="badge badge-success">Conta protegida</span>`
+    : `<span class="badge ${authStatus.auth_configured ? "badge-success" : "badge-warning"}">${authStatus.auth_configured ? "Protegido por senha" : "Sem senha local"}</span>`;
+
+  const accountSubtext = sbMode
+    ? `${authStatus.is_https ? "Conexão criptografada (HTTPS)" : "Ambiente local"} • Sincronizado na nuvem`
+    : authStatus.auth_configured
+      ? `Sessão local protegida • ${authStatus.is_https ? "HTTPS ativo" : "HTTP local"}`
+      : "Acesso local aberto • Recomendado definir senha para acesso remoto";
 
   container.innerHTML = `
     <div class="grid grid-2" style="align-items:start;">
@@ -52,55 +73,68 @@ export async function renderSettings(container, ctx) {
         </form>
       </div>
 
-      <!-- Segurança e Autenticação -->
+      <!-- Conta e Segurança -->
       <div class="card">
         <div class="card-header">
           <div>
-            <h2 class="card-title">Segurança, Conta e Banco Compartilhado</h2>
-            <p class="card-subtitle">${sbMode ? "Autenticação Supabase Auth + RLS por usuário." : "Proteção obrigatória antes de acessar pelo celular via rede/HTTPS."}</p>
+            <h2 class="card-title">Conta e Segurança</h2>
+            <p class="card-subtitle">Gerencie sua senha e o acesso aos seus dispositivos.</p>
           </div>
-          <span class="badge ${authStatus.auth_configured ? "badge-success" : "badge-warning"}">
-            ${sbMode ? "Supabase Auth Ativo" : authStatus.auth_configured ? "Protegido por senha" : "Sem senha local"}
-          </span>
+          ${accountBadge}
         </div>
 
-        <div class="alert alert-info" style="font-size:12.5px;">
-          <strong>Conta pessoal ativa:</strong>
-          ${
-            sbMode
-              ? `<strong>${esc(authStatus.username || "")}</strong>.<br />Banco compartilhado: <code>${esc(authStatus.project_url || "")}</code> (PostgreSQL + RLS).`
-              : authStatus.auth_configured
-                ? `Usuário ativo: <strong>${esc(authStatus.username || "configurado")}</strong>. Sessão via cookie HttpOnly.`
-                : "Em modo local (127.0.0.1) a senha é opcional."
-          }
-          <br />
-          <span>Conexão HTTPS: <strong>${authStatus.is_https ? "Ativa" : "HTTP local (no Android, acesse pela URL HTTPS da Vercel para instalar o app)"}</strong>.</span>
+        <div class="account-summary-bar">
+          <div class="account-summary-icon">${icon("shield", 18)}</div>
+          <div class="account-summary-info">
+            <strong>${esc(authStatus.username || "Conta pessoal")}</strong>
+            <span>${esc(accountSubtext)}</span>
+          </div>
         </div>
 
+        <h3 class="settings-section-title">${authStatus.auth_configured ? "Alterar senha" : "Criar senha de acesso"}</h3>
         <form id="set-auth-form" class="form-grid">
+          ${
+            !sbMode
+              ? `<div class="field field-full">
+                   <label for="sa-user">Usuário de Acesso *</label>
+                   <input id="sa-user" class="input" minlength="3" required value="${esc(authStatus.username || "consultor")}" />
+                 </div>`
+              : ""
+          }
           <div class="field">
-            <label for="sa-user">${sbMode ? "E-mail da Conta" : "Usuário de Acesso *"}</label>
-            <input id="sa-user" class="input" minlength="3" ${sbMode ? "disabled" : "required"} value="${esc(authStatus.username || "consultor")}" />
-          </div>
-          <div class="field">
-            <label for="sa-pass">${authStatus.auth_configured ? "Nova Senha (mín. 6 caracteres)" : "Criar Senha (mín. 6 caracteres)"}</label>
+            <label for="sa-pass">Nova senha (mín. 8 caracteres)</label>
             <div class="password-wrap">
-              <input id="sa-pass" type="password" class="input" minlength="6" required placeholder="••••••" />
+              <input id="sa-pass" type="password" class="input" autocomplete="new-password" minlength="8" required placeholder="••••••••" />
               <button type="button" id="sa-pass-toggle" class="password-toggle" aria-label="Mostrar senha" aria-pressed="false">${icon("eye", 16)}</button>
             </div>
           </div>
-          <div class="field-full form-actions" style="justify-content:space-between;flex-wrap:wrap;">
-            <div class="row-actions">
-              ${
-                authStatus.auth_configured
-                  ? `<button type="button" id="sa-logout-btn" class="btn btn-outline">Sair da Conta</button>
-                     <button type="button" id="sa-logout-all-btn" class="btn btn-danger">Encerrar todas sessões</button>`
-                  : ""
-              }
+          <div class="field">
+            <label for="sa-pass-confirm">Confirmar nova senha</label>
+            <div class="password-wrap">
+              <input id="sa-pass-confirm" type="password" class="input" autocomplete="new-password" minlength="8" required placeholder="••••••••" />
+              <button type="button" id="sa-pass-confirm-toggle" class="password-toggle" aria-label="Mostrar senha" aria-pressed="false">${icon("eye", 16)}</button>
             </div>
-            <button type="submit" class="btn btn-primary">${authStatus.auth_configured ? "Atualizar Senha" : "Ativar Proteção por Senha"}</button>
+          </div>
+          <div class="field-full form-actions" style="margin-top:4px;">
+            <button type="submit" class="btn btn-primary">${authStatus.auth_configured ? "Atualizar senha" : "Ativar proteção por senha"}</button>
           </div>
         </form>
+
+        ${
+          authStatus.auth_configured
+            ? `
+          <hr class="settings-divider" />
+          <h3 class="settings-section-title">Sessões e dispositivos</h3>
+          <p class="card-subtitle" style="margin:0 0 12px;">
+            Encerre o acesso em todos os aparelhos caso troque ou perca seu celular.
+          </p>
+          <div class="row-actions">
+            <button type="button" id="sa-logout-btn" class="btn btn-outline">Sair deste aparelho</button>
+            <button type="button" id="sa-logout-all-btn" class="btn btn-danger-outline">Encerrar em todos os aparelhos</button>
+          </div>
+        `
+            : ""
+        }
       </div>
 
       <!-- PWA & Sincronização -->
@@ -108,14 +142,14 @@ export async function renderSettings(container, ctx) {
         <div class="card-header">
           <div>
             <h2 class="card-title">Aplicativo Mobile (PWA) &amp; Sincronização</h2>
-            <p class="card-subtitle">Computador e Android compartilham o mesmo banco ${sbMode ? "no Supabase" : "local"}.</p>
+            <p class="card-subtitle">Computador e Android utilizam os mesmos dados em tempo real.</p>
           </div>
         </div>
 
-        <p style="margin:0 0 10px;font-size:13px;">
+        <p style="margin:0 0 12px;font-size:13px;">
           <strong>Estado do App:</strong>
           ${isStandalone ? `<span class="badge badge-success">Instalado (Modo App)</span>` : `<span class="badge">Navegador Web</span>`}
-          ${ctx.lastSyncAt ? `• Última sincronização: <strong>${esc(ctx.lastSyncAt)}</strong>` : ""}
+          ${ctx.lastSyncAt ? ` • Última sincronização: <strong>${esc(ctx.lastSyncAt)}</strong>` : ""}
         </p>
 
         ${
@@ -124,9 +158,9 @@ export async function renderSettings(container, ctx) {
             : ""
         }
 
-        <div class="alert alert-warning" style="font-size:12.5px;margin-bottom:0;">
-          <strong>Sincronização Única (PC + Android):</strong><br />
-          Todos os dados de clientes, funil, agenda, vendas, mensagens, base de conhecimento e metas são salvos direto no ${sbMode ? "Supabase" : "banco único"}, sem armazenamento paralelo no navegador. Requer conexão com a internet para gravar e consultar dados atualizados.
+        <div class="alert alert-info" style="font-size:12.5px;margin-bottom:0;">
+          <strong>Sincronização automática (PC + Android):</strong><br />
+          Clientes, funil, agenda, vendas, mensagens, base de conhecimento e metas ficam salvos na nuvem da sua conta, mantendo os dois dispositivos atualizados sempre que houver conexão com a internet.
         </div>
       </div>
 
@@ -134,18 +168,21 @@ export async function renderSettings(container, ctx) {
       <div class="card">
         <div class="card-header">
           <div>
-            <h2 class="card-title">Backup Rápido &amp; LGPD</h2>
-            <p class="card-subtitle">Mantenha cópias de segurança do banco único.</p>
+            <h2 class="card-title">Backup e Privacidade (LGPD)</h2>
+            <p class="card-subtitle">Exporte uma cópia de segurança dos seus dados a qualquer momento.</p>
           </div>
         </div>
         <div class="row-actions" style="flex-wrap:wrap;gap:10px;">
-          <button id="st-backup-json" type="button" class="btn btn-outline">Baixar Backup (JSON)</button>
+          <button id="st-backup-json" type="button" class="btn btn-outline">${icon("download", 15)} Baixar Backup (JSON)</button>
           ${!sbMode ? `<a class="btn btn-outline" href="/api/backup/export.db" download>Baixar Banco (.db)</a>` : ""}
           <button id="st-goto-reports" class="btn btn-outline">Abrir Relatórios</button>
         </div>
       </div>
     </div>
   `;
+
+  bindPasswordToggle(container.querySelector("#sa-pass"), container.querySelector("#sa-pass-toggle"));
+  bindPasswordToggle(container.querySelector("#sa-pass-confirm"), container.querySelector("#sa-pass-confirm-toggle"));
 
   container.querySelector("#set-goals-form").addEventListener("submit", async (e) => {
     e.preventDefault();
@@ -168,33 +205,31 @@ export async function renderSettings(container, ctx) {
     }
   });
 
-  const saPass = container.querySelector("#sa-pass");
-  const saToggle = container.querySelector("#sa-pass-toggle");
-  if (saPass && saToggle) {
-    saToggle.addEventListener("click", () => {
-      const showing = saPass.type === "text";
-      saPass.type = showing ? "password" : "text";
-      saToggle.innerHTML = icon(showing ? "eye" : "eyeOff", 16);
-      saToggle.setAttribute("aria-label", showing ? "Mostrar senha" : "Ocultar senha");
-      saToggle.setAttribute("aria-pressed", String(!showing));
-    });
-  }
-
   container.querySelector("#set-auth-form").addEventListener("submit", async (e) => {
     e.preventDefault();
+    const pass = container.querySelector("#sa-pass").value;
+    const confirmPass = container.querySelector("#sa-pass-confirm").value;
+    if (pass.length < 8) {
+      showToast("A nova senha deve ter pelo menos 8 caracteres.", "warning");
+      return;
+    }
+    if (pass !== confirmPass) {
+      showToast("A confirmação da senha não confere.", "warning");
+      return;
+    }
     try {
       if (sbMode) {
         await api("/api/auth/password", {
           method: "POST",
-          body: { password: container.querySelector("#sa-pass").value },
+          body: { password: pass },
         });
-        showToast("Senha da conta Supabase atualizada!", "success");
+        showToast("Senha atualizada com sucesso!", "success");
       } else {
         await api("/api/auth/setup", {
           method: "POST",
           body: {
             username: container.querySelector("#sa-user").value.trim(),
-            password: container.querySelector("#sa-pass").value,
+            password: pass,
           },
         });
         showToast("Proteção por senha configurada!", "success");
@@ -223,7 +258,7 @@ export async function renderSettings(container, ctx) {
   });
 
   container.querySelector("#sa-logout-all-btn")?.addEventListener("click", async () => {
-    if (!window.confirm("Encerrar todas as sessões ativas em todos os dispositivos?")) return;
+    if (!window.confirm("Encerrar todas as sessões ativas em todos os aparelhos?")) return;
     try {
       await api("/api/auth/logout-all", { method: "POST" });
       await ctx.logout();

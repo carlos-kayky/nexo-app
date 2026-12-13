@@ -71,7 +71,7 @@ const ROUTES = {
   },
   settings: {
     title: "Configurações",
-    subtitle: "Metas, segurança por senha, aplicativo Android (PWA) e sincronização",
+    subtitle: "Perfil, metas, conta, segurança e aplicativo",
     render: renderSettings,
   },
 };
@@ -306,6 +306,7 @@ function renderAuthScreen(authStatus) {
 
     const renderSupabaseAuthForm = () => {
       const isSignup = authTab === "signup";
+      const minPassLen = isSignup ? 8 : 6;
       body.innerHTML = `
         <div class="tabs tabs-segmented">
           <button type="button" class="tab-btn ${!isSignup ? "active" : ""}" data-auth-tab="login">Entrar</button>
@@ -327,16 +328,23 @@ function renderAuthScreen(authStatus) {
             <input id="auth-email" type="email" class="input" autocomplete="email" required placeholder="seu@email.com" />
           </div>
           <div class="field">
-            <label for="auth-pass">Senha (mín. 6 caracteres)</label>
+            <label for="auth-pass">${isSignup ? "Senha (mín. 8 caracteres)" : "Senha"}</label>
             <div class="password-wrap">
-              <input id="auth-pass" type="password" class="input" autocomplete="${isSignup ? "new-password" : "current-password"}" minlength="6" required />
+              <input id="auth-pass" type="password" class="input" autocomplete="${isSignup ? "new-password" : "current-password"}" minlength="${minPassLen}" required />
               <button type="button" id="auth-pass-toggle" class="password-toggle" aria-label="Mostrar senha" aria-pressed="false">${icon("eye", 16)}</button>
             </div>
           </div>
           ${
             isSignup
-              ? `<div class="auth-lgpd-box">
-                   <strong>Privacidade (LGPD):</strong> Seus dados ficam isolados na sua conta (Supabase RLS + HTTPS) e nunca devem incluir CPF, RG ou senhas bancárias. Você pode exportar ou excluir clientes a qualquer momento.
+              ? `<div class="field">
+                   <label for="auth-pass-confirm">Confirmar senha</label>
+                   <div class="password-wrap">
+                     <input id="auth-pass-confirm" type="password" class="input" autocomplete="new-password" minlength="8" required />
+                     <button type="button" id="auth-pass-confirm-toggle" class="password-toggle" aria-label="Mostrar senha" aria-pressed="false">${icon("eye", 16)}</button>
+                   </div>
+                 </div>
+                 <div class="auth-lgpd-box">
+                   <strong>Privacidade (LGPD):</strong> Seus dados ficam isolados na sua conta com conexão criptografada (HTTPS) e nunca devem incluir CPF, RG ou senhas bancárias. Você pode exportar ou excluir clientes a qualquer momento.
                  </div>`
               : ""
           }
@@ -362,25 +370,41 @@ function renderAuthScreen(authStatus) {
       const infoEl = body.querySelector("#auth-info");
       const submitBtn = body.querySelector("#auth-submit-btn");
       const passInput = body.querySelector("#auth-pass");
-      const passToggle = body.querySelector("#auth-pass-toggle");
+      const passConfirmInput = body.querySelector("#auth-pass-confirm");
 
-      if (passInput && passToggle) {
-        passToggle.addEventListener("click", () => {
-          const showing = passInput.type === "text";
-          passInput.type = showing ? "password" : "text";
-          passToggle.innerHTML = icon(showing ? "eye" : "eyeOff", 16);
-          passToggle.setAttribute("aria-label", showing ? "Mostrar senha" : "Ocultar senha");
-          passToggle.setAttribute("aria-pressed", String(!showing));
+      const bindEyeToggle = (inputEl, toggleBtn) => {
+        if (!inputEl || !toggleBtn) return;
+        toggleBtn.addEventListener("click", () => {
+          const showing = inputEl.type === "text";
+          inputEl.type = showing ? "password" : "text";
+          toggleBtn.innerHTML = icon(showing ? "eye" : "eyeOff", 16);
+          toggleBtn.setAttribute("aria-label", showing ? "Mostrar senha" : "Ocultar senha");
+          toggleBtn.setAttribute("aria-pressed", String(!showing));
         });
-      }
+      };
+
+      bindEyeToggle(passInput, body.querySelector("#auth-pass-toggle"));
+      bindEyeToggle(passConfirmInput, body.querySelector("#auth-pass-confirm-toggle"));
 
       body.querySelector("#auth-form").addEventListener("submit", async (e) => {
         e.preventDefault();
         errEl.hidden = true;
         infoEl.hidden = true;
-        submitBtn.disabled = true;
         const email = body.querySelector("#auth-email").value.trim();
-        const password = body.querySelector("#auth-pass").value;
+        const password = passInput.value;
+        if (isSignup) {
+          if (password.length < 8) {
+            errEl.textContent = "A senha deve ter pelo menos 8 caracteres.";
+            errEl.hidden = false;
+            return;
+          }
+          if (password !== (passConfirmInput?.value || "")) {
+            errEl.textContent = "A confirmação da senha não confere.";
+            errEl.hidden = false;
+            return;
+          }
+        }
+        submitBtn.disabled = true;
         try {
           const endpoint = isSignup ? "/api/auth/signup" : "/api/auth/login";
           const res = await api(endpoint, { method: "POST", body: { email, password } });
@@ -461,9 +485,19 @@ function updateOnlineBanner(forceOffline = false) {
 
 function registerServiceWorker() {
   if ("serviceWorker" in navigator) {
-    navigator.serviceWorker.register("/sw.js").catch(() => {
-      // Registro silencioso caso ambiente bloqueie SW
+    const hadController = Boolean(navigator.serviceWorker.controller);
+    let refreshing = false;
+    navigator.serviceWorker.addEventListener("controllerchange", () => {
+      if (!hadController || refreshing) return;
+      refreshing = true;
+      window.location.reload();
     });
+    navigator.serviceWorker
+      .register("/sw.js")
+      .then((reg) => reg.update().catch(() => {}))
+      .catch(() => {
+        // Registro silencioso caso ambiente bloqueie SW
+      });
   }
 }
 

@@ -17,7 +17,7 @@ export async function renderAssistant(container, ctx) {
           <span>Posso ajudar a organizar suas próximas atividades, analisar mensagens e preparar abordagens.</span>
         </div>
       </div>
-      <span class="badge badge-primary">Offline-safe</span>
+      <span class="badge badge-primary">Assistente local</span>
     </div>
 
     <div class="tabs">

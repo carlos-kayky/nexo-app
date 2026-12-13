@@ -225,7 +225,7 @@ async function sbAuthFetch(path, body = null, token = null, method = "POST") {
     data = { message: text };
   }
   if (!resp.ok) {
-    const msg = data.error_description || data.msg || data.message || `Erro Supabase (${resp.status})`;
+    const msg = data.error_description || data.msg || data.message || `Erro na autenticação (${resp.status})`;
     throw new Error(translateAuthError(msg));
   }
   return data;
@@ -234,10 +234,10 @@ async function sbAuthFetch(path, body = null, token = null, method = "POST") {
 function translateAuthError(msg) {
   const m = String(msg || "");
   if (m.includes("Invalid login credentials")) return "E-mail ou senha incorretos.";
-  if (m.includes("Email not confirmed")) return "Confirme seu e-mail no link enviado pelo Supabase antes de entrar.";
+  if (m.includes("Email not confirmed")) return "Confirme seu e-mail no link enviado antes de entrar.";
   if (m.includes("User already registered")) return "Este e-mail já está cadastrado. Use a aba 'Entrar'.";
-  if (m.includes("Signups not allowed")) return "Novos cadastros estão desativados no painel do Supabase (ative 'Allow new users to sign up').";
-  if (m.includes("Password should be at least")) return "A senha deve ter pelo menos 6 caracteres.";
+  if (m.includes("Signups not allowed")) return "Novos cadastros estão desativados no momento.";
+  if (m.includes("Password should be at least")) return "A senha não atende ao tamanho mínimo exigido.";
   return m;
 }
 
@@ -299,7 +299,7 @@ async function sbRest(tableAndQuery, { method = "GET", body = undefined, prefer 
   }
 
   if (!resp.ok) {
-    throw new Error(data?.message || data?.hint || `Erro no banco Supabase (${resp.status})`);
+    throw new Error(data?.message || data?.hint || `Erro ao sincronizar dados (${resp.status})`);
   }
   return { data, session };
 }
@@ -965,10 +965,15 @@ function triggerDownload(filename, content, mimeType) {
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
+function safeSpreadsheetText(val) {
+  const s = String(val ?? "");
+  return /^[=+\-@\t\r]/.test(s) ? `'${s}` : s;
+}
+
 export async function downloadSupabaseReportCsv(reportType, startDate = "", endDate = "") {
   const rep = await generateSupabaseReport(reportType, startDate, endDate);
   const escapeCsv = (val) => {
-    const s = String(val ?? "");
+    const s = safeSpreadsheetText(val);
     return /[;"\n\r]/.test(s) ? `"${s.replaceAll('"', '""')}"` : s;
   };
   const lines = [
@@ -994,7 +999,8 @@ export async function downloadSupabaseReportExcel(reportType, startDate = "", en
       .map((val) => {
         const isNum = typeof val === "number" && Number.isFinite(val);
         const stAttr = styleId ? ` ss:StyleID="${styleId}"` : "";
-        return `<Cell${stAttr}><Data ss:Type="${isNum ? "Number" : "String"}">${escXml(val)}</Data></Cell>`;
+        const cellText = isNum ? val : safeSpreadsheetText(val);
+        return `<Cell${stAttr}><Data ss:Type="${isNum ? "Number" : "String"}">${escXml(cellText)}</Data></Cell>`;
       })
       .join("")}</Row>`;
 
@@ -1004,8 +1010,8 @@ export async function downloadSupabaseReportExcel(reportType, startDate = "", en
 <Workbook xmlns="urn:schemas-microsoft-com:office:spreadsheet"
  xmlns:ss="urn:schemas-microsoft-com:office:spreadsheet">
  <Styles>
-  <Style ss:ID="Header"><Font ss:Bold="1" ss:Color="#FFFFFF"/><Interior ss:Color="#165B84" ss:Pattern="Solid"/></Style>
-  <Style ss:ID="Title"><Font ss:Bold="1" ss:Size="13" ss:Color="#0F1F35"/></Style>
+  <Style ss:ID="Header"><Font ss:Bold="1" ss:Color="#FFFFFF"/><Interior ss:Color="#0B172A" ss:Pattern="Solid"/></Style>
+  <Style ss:ID="Title"><Font ss:Bold="1" ss:Size="13" ss:Color="#0B172A"/></Style>
  </Styles>
  <Worksheet ss:Name="Dados">
   <Table>
@@ -1031,7 +1037,7 @@ export async function downloadSupabaseBackupJson() {
   const tables = ["clients", "interactions", "proposals", "followups", "sales", "message_templates", "knowledge_entries", "user_settings"];
   const results = await Promise.all(tables.map((t) => sbRest(`${t}?select=*`)));
   const payload = {
-    app: "NEXO — Exportação de Backup (Supabase)",
+    app: "NEXO — Backup Completo",
     exported_at: nowIso(),
     tables: {},
   };
@@ -1050,7 +1056,7 @@ export async function dispatchSupabaseApi(rawPath, options = {}) {
 
   // HEALTH & AUTH
   if (method === "GET" && path === "/api/health") {
-    return { status: "ok", mode: "supabase", url: SUPABASE_CONFIG.url };
+    return { status: "ok", mode: "supabase" };
   }
 
   if (method === "GET" && path === "/api/auth/status") {
@@ -1061,7 +1067,6 @@ export async function dispatchSupabaseApi(rawPath, options = {}) {
       authenticated: Boolean(session),
       username: session?.user?.email || null,
       mode: "supabase",
-      project_url: SUPABASE_CONFIG.url,
       is_https: window.location.protocol === "https:",
     };
   }
@@ -1080,7 +1085,7 @@ export async function dispatchSupabaseApi(rawPath, options = {}) {
     const email = String(body.email || body.username || "").trim();
     const password = String(body.password || "");
     if (!email.includes("@")) throw new Error("Informe um e-mail válido para criar a conta.");
-    if (password.length < 6) throw new Error("A senha deve ter pelo menos 6 caracteres.");
+    if (password.length < 8) throw new Error("A senha deve ter pelo menos 8 caracteres.");
     const data = await sbAuthFetch("/auth/v1/signup", { email, password });
     if (data?.access_token) {
       const session = saveAuthPayload(data);
@@ -1097,7 +1102,7 @@ export async function dispatchSupabaseApi(rawPath, options = {}) {
   if (method === "POST" && path === "/api/auth/password") {
     const session = await requireSession();
     const password = String(body.password || "");
-    if (password.length < 6) throw new Error("A nova senha deve ter pelo menos 6 caracteres.");
+    if (password.length < 8) throw new Error("A nova senha deve ter pelo menos 8 caracteres.");
     await sbAuthFetch("/auth/v1/user", { password }, session.access_token, "PUT");
     return { updated: true };
   }
@@ -1147,7 +1152,6 @@ export async function dispatchSupabaseApi(rawPath, options = {}) {
         authenticated: true,
         username: session.user.email,
         mode: "supabase",
-        project_url: SUPABASE_CONFIG.url,
         is_https: window.location.protocol === "https:",
       },
     };

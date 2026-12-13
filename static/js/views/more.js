@@ -61,7 +61,7 @@ export async function renderMore(container, ctx) {
     <div class="card" style="margin-bottom:14px;">
       <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;">
         <div>
-          <strong style="font-size:15px;">${sbMode ? "Nexo Nuvem (Supabase)" : "Sincronização &amp; Banco Único"}</strong>
+          <strong style="font-size:15px;">${sbMode ? "Nexo Nuvem" : "Sincronização"}</strong>
           <div class="muted" style="font-size:12.5px;margin-top:2px;">
             Status: <span class="badge ${isOnline ? "badge-success" : "badge-warning"}">${isOnline ? "Sincronizado online" : "Sem internet"}</span>
             ${ctx.lastSyncAt ? `• Última sincronização: <strong>${esc(ctx.lastSyncAt)}</strong>` : ""}
