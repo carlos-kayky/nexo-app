@@ -90,7 +90,7 @@ export async function renderSettings(container, ctx) {
               ${
                 authStatus.auth_configured
                   ? `<button type="button" id="sa-logout-btn" class="btn btn-outline">Sair da Conta</button>
-                     ${!sbMode ? `<button type="button" id="sa-logout-all-btn" class="btn btn-danger">Encerrar todas sessões</button>` : ""}`
+                     <button type="button" id="sa-logout-all-btn" class="btn btn-danger">Encerrar todas sessões</button>`
                   : ""
               }
             </div>

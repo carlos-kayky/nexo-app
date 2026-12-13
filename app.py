@@ -15,6 +15,7 @@ from backend import api, db
 
 BASE_DIR = Path(__file__).resolve().parent
 STATIC_DIR = BASE_DIR / "static"
+MAX_API_BODY_BYTES = 10 * 1024 * 1024
 
 mimetypes.add_type("application/javascript; charset=utf-8", ".js")
 mimetypes.add_type("text/css; charset=utf-8", ".css")
@@ -43,12 +44,24 @@ class NexoHandler(BaseHTTPRequestHandler):
         self.send_header("X-Content-Type-Options", "nosniff")
         self.send_header("X-Frame-Options", "DENY")
         self.send_header("Referrer-Policy", "no-referrer")
+        self.send_header("Permissions-Policy", "camera=(), microphone=(), geolocation=(), payment=(), usb=()")
         self.end_headers()
         if self.command != "HEAD":
             self.wfile.write(body)
 
     def _handle_api(self, method: str) -> None:
-        length = int(self.headers.get("Content-Length", "0") or 0)
+        raw_len = self.headers.get("Content-Length", "0") or "0"
+        try:
+            length = int(raw_len)
+        except ValueError:
+            self._send_response_bytes(400, {"Content-Type": "application/json"}, b'{"error":"Invalid Content-Length"}')
+            return
+        if length < 0:
+            self._send_response_bytes(400, {"Content-Type": "application/json"}, b'{"error":"Invalid Content-Length"}')
+            return
+        if length > MAX_API_BODY_BYTES:
+            self._send_response_bytes(413, {"Content-Type": "application/json"}, b'{"error":"Payload too large"}')
+            return
         body = self.rfile.read(length) if length > 0 else b""
         hdrs = {k: v for k, v in self.headers.items()}
         client_ip = self.client_address[0] if self.client_address else "127.0.0.1"
@@ -70,7 +83,8 @@ class NexoHandler(BaseHTTPRequestHandler):
         target = (STATIC_DIR / rel).resolve()
 
         # Impede path traversal fora de static/
-        if not str(target).startswith(str(STATIC_DIR.resolve())) or not target.is_file():
+        static_root = STATIC_DIR.resolve()
+        if not target.is_relative_to(static_root) or not target.is_file():
             target = STATIC_DIR / "index.html"
 
         if target.name == "manifest.json":

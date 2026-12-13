@@ -110,10 +110,65 @@ function toCents(value, label, required = false) {
   return Math.round(num * 100);
 }
 
-function checkSensitivePatterns(text) {
-  if (/\b\d{3}\.\d{3}\.\d{3}-\d{2}\b/.test(text || "")) {
+function isValidCpfDigits(digits) {
+  if (!/^\d{11}$/.test(digits) || /^(\d)\1{10}$/.test(digits)) return false;
+  let sum = 0;
+  for (let i = 0; i < 9; i++) sum += Number(digits[i]) * (10 - i);
+  let check1 = (sum * 10) % 11;
+  if (check1 === 10) check1 = 0;
+  if (check1 !== Number(digits[9])) return false;
+  sum = 0;
+  for (let i = 0; i < 10; i++) sum += Number(digits[i]) * (11 - i);
+  let check2 = (sum * 10) % 11;
+  if (check2 === 10) check2 = 0;
+  return check2 === Number(digits[10]);
+}
+
+function isValidLuhn(digits) {
+  let sum = 0;
+  let alternate = false;
+  for (let i = digits.length - 1; i >= 0; i--) {
+    let n = Number(digits[i]);
+    if (alternate) {
+      n *= 2;
+      if (n > 9) n -= 9;
+    }
+    sum += n;
+    alternate = !alternate;
+  }
+  return sum % 10 === 0;
+}
+
+function checkSensitivePatterns(...texts) {
+  const combined = texts.filter((t) => t !== null && t !== undefined).map(String).join(" ");
+  if (!combined) return;
+  if (/\b\d{3}\.\d{3}\.\d{3}-\d{2}\b/.test(combined)) {
     throw new Error("Por conformidade com a LGPD, não registre número de CPF neste ambiente comercial.");
   }
+  const digitTokens11 = combined.match(/\b\d{11}\b/g) || [];
+  if (digitTokens11.some(isValidCpfDigits)) {
+    throw new Error("Por conformidade com a LGPD, não registre número de CPF neste ambiente comercial.");
+  }
+  if (/\b(?:\d{4}[ -]){3}\d{4}\b/.test(combined)) {
+    throw new Error("Por conformidade com a LGPD, não registre número de cartão neste ambiente comercial.");
+  }
+  const cardCandidates = combined.match(/\b(?:\d[ -]*?){13,19}\b/g) || [];
+  for (const cand of cardCandidates) {
+    const clean = cand.replace(/\D/g, "");
+    if (clean.length >= 13 && clean.length <= 19 && isValidLuhn(clean)) {
+      throw new Error("Por conformidade com a LGPD, não registre número de cartão neste ambiente comercial.");
+    }
+  }
+}
+
+function pickAllowed(obj, allowedKeys) {
+  const out = {};
+  for (const key of allowedKeys) {
+    if (key in obj && obj[key] !== undefined) {
+      out[key] = obj[key];
+    }
+  }
+  return out;
 }
 
 function getStoredSession() {
@@ -1025,9 +1080,10 @@ export async function dispatchSupabaseApi(rawPath, options = {}) {
 
   if (method === "POST" && (path === "/api/auth/logout" || path === "/api/auth/logout-all")) {
     const session = getStoredSession();
+    const scope = path === "/api/auth/logout-all" ? "global" : "local";
     if (session?.access_token) {
       try {
-        await sbAuthFetch("/auth/v1/logout", null, session.access_token, "POST");
+        await sbAuthFetch(`/auth/v1/logout?scope=${scope}`, null, session.access_token, "POST");
       } catch {
         // Segue limpando localmente
       }
@@ -1128,8 +1184,8 @@ export async function dispatchSupabaseApi(rawPath, options = {}) {
       const name = String(body.name || "").trim();
       if (!name) throw new Error("O campo 'Nome / Identificação' é obrigatório.");
       const notes = String(body.notes || "").trim();
-      checkSensitivePatterns(name);
-      checkSensitivePatterns(notes);
+      const lossReason = String(body.loss_reason || "").trim();
+      checkSensitivePatterns(name, notes, lossReason);
       const stage = String(body.stage || "Novo lead");
       if (!STAGES.includes(stage)) throw new Error("Etapa de negociação inválida.");
       const ts = nowIso();
@@ -1143,7 +1199,7 @@ export async function dispatchSupabaseApi(rawPath, options = {}) {
         notes,
         last_contact_at: String(body.last_contact_at || ts),
         next_followup_at: String(body.next_followup_at || ""),
-        loss_reason: String(body.loss_reason || "").trim(),
+        loss_reason: lossReason,
         stage_updated_at: ts,
         is_demo: Boolean(body.is_demo),
         created_at: ts,
@@ -1198,8 +1254,8 @@ export async function dispatchSupabaseApi(rawPath, options = {}) {
       const name = "name" in body ? String(body.name || "").trim() : ex.name;
       if (!name) throw new Error("O campo 'Nome / Identificação' é obrigatório.");
       const notes = "notes" in body ? String(body.notes || "").trim() : ex.notes;
-      checkSensitivePatterns(name);
-      checkSensitivePatterns(notes);
+      const lossReason = "loss_reason" in body ? String(body.loss_reason || "").trim() : ex.loss_reason;
+      checkSensitivePatterns(name, notes, lossReason);
       const stage = "stage" in body ? String(body.stage || ex.stage) : ex.stage;
       if (!STAGES.includes(stage)) throw new Error("Etapa de negociação inválida.");
       const ts = nowIso();
@@ -1212,7 +1268,7 @@ export async function dispatchSupabaseApi(rawPath, options = {}) {
         notes,
         last_contact_at: "last_contact_at" in body ? String(body.last_contact_at || "") : ex.last_contact_at,
         next_followup_at: "next_followup_at" in body ? String(body.next_followup_at || "") : ex.next_followup_at,
-        loss_reason: "loss_reason" in body ? String(body.loss_reason || "").trim() : ex.loss_reason,
+        loss_reason: lossReason,
         stage_updated_at: stage !== ex.stage ? ts : ex.stage_updated_at,
         updated_at: ts,
       };
@@ -1297,6 +1353,8 @@ export async function dispatchSupabaseApi(rawPath, options = {}) {
       const recordType = String(body.record_type || "Simulação");
       const label = String(body.label || "").trim();
       if (!label) throw new Error("Identificação da simulação/proposta é obrigatória.");
+      const notes = String(body.notes || "").trim();
+      checkSensitivePatterns(label, notes);
       const clientId = body.client_id ? Number(body.client_id) : null;
       const ts = nowIso();
       const row = {
@@ -1315,7 +1373,7 @@ export async function dispatchSupabaseApi(rawPath, options = {}) {
         cet_monthly: body.cet_monthly_pct !== null && body.cet_monthly_pct !== undefined && body.cet_monthly_pct !== "" ? Number(String(body.cet_monthly_pct).replace(",", ".")) : null,
         cet_annual: body.cet_annual_pct !== null && body.cet_annual_pct !== undefined && body.cet_annual_pct !== "" ? Number(String(body.cet_annual_pct).replace(",", ".")) : null,
         status: String(body.status || (recordType === "Simulação" ? "Rascunho" : "Apresentada")),
-        notes: String(body.notes || "").trim(),
+        notes,
         created_at: ts,
       };
       const { data } = await sbRest("proposals", { method: "POST", body: row, prefer: "return=representation" });
@@ -1365,8 +1423,10 @@ export async function dispatchSupabaseApi(rawPath, options = {}) {
     if (method === "POST") {
       const session = await requireSession();
       const title = String(body.title || "").trim();
+      const description = String(body.description || "").trim();
       const scheduledAt = String(body.scheduled_at || "").trim();
       if (!title || !scheduledAt) throw new Error("Título e data/horário são obrigatórios.");
+      checkSensitivePatterns(title, description);
       const clientId = body.client_id ? Number(body.client_id) : null;
       const ts = nowIso();
       const { data } = await sbRest("followups", {
@@ -1375,7 +1435,7 @@ export async function dispatchSupabaseApi(rawPath, options = {}) {
           user_id: session.user.id,
           client_id: clientId,
           title,
-          description: String(body.description || "").trim(),
+          description,
           activity_type: String(body.activity_type || "Retorno WhatsApp"),
           scheduled_at: scheduledAt,
           priority: String(body.priority || "Média"),
@@ -1399,11 +1459,14 @@ export async function dispatchSupabaseApi(rawPath, options = {}) {
       const { data: exList } = await sbRest(`followups?id=eq.${fid}&select=*`);
       if (!exList || exList.length === 0) throw new Error("Compromisso não encontrado.");
       const ex = exList[0];
+      const nextTitle = "title" in body ? String(body.title || "").trim() : ex.title;
+      const nextDesc = "description" in body ? String(body.description || "").trim() : ex.description;
+      checkSensitivePatterns(nextTitle, nextDesc);
       const patch = {
         client_id: "client_id" in body ? (body.client_id ? Number(body.client_id) : null) : ex.client_id,
-        title: "title" in body ? String(body.title || "").trim() : ex.title,
+        title: nextTitle,
         scheduled_at: "scheduled_at" in body ? String(body.scheduled_at || "").trim() : ex.scheduled_at,
-        description: "description" in body ? String(body.description || "").trim() : ex.description,
+        description: nextDesc,
         activity_type: "activity_type" in body ? String(body.activity_type || ex.activity_type) : ex.activity_type,
         priority: "priority" in body ? String(body.priority || ex.priority) : ex.priority,
       };
@@ -1466,6 +1529,8 @@ export async function dispatchSupabaseApi(rawPath, options = {}) {
         if (cls?.[0]) clientName = cls[0].name;
       }
       if (!clientName) throw new Error("Informe o cliente da venda.");
+      const notes = String(body.notes || "").trim();
+      checkSensitivePatterns(clientName, notes);
       const opCents = toCents(body.operation_value, "Valor da operação", true);
       const commRate = body.commission_rate !== undefined && body.commission_rate !== "" ? Number(String(body.commission_rate).replace(",", ".")) : 0;
       const expCents = body.expected_commission_value !== undefined && body.expected_commission_value !== ""
@@ -1489,7 +1554,7 @@ export async function dispatchSupabaseApi(rawPath, options = {}) {
           received_commission_cents: recCents,
           commission_status: commStatus,
           received_date: String(body.received_date || ""),
-          notes: String(body.notes || "").trim(),
+          notes,
           is_demo: false,
           created_at: ts,
         },
@@ -1515,8 +1580,11 @@ export async function dispatchSupabaseApi(rawPath, options = {}) {
         ? toCents(body.expected_commission_value, "Comissão prevista")
         : Math.round(opCents * (commRate / 100));
       const recCents = "received_commission_value" in body ? toCents(body.received_commission_value, "Comissão recebida") : ex.received_commission_cents;
+      const nextClientName = String(body.client_name || ex.client_name).trim();
+      const nextNotes = "notes" in body ? String(body.notes || "").trim() : ex.notes;
+      checkSensitivePatterns(nextClientName, nextNotes);
       const patch = {
-        client_name: String(body.client_name || ex.client_name).trim(),
+        client_name: nextClientName,
         product: String(body.product || ex.product),
         partner_bank: String(body.partner_bank || ex.partner_bank).trim(),
         operation_cents: opCents,
@@ -1526,7 +1594,7 @@ export async function dispatchSupabaseApi(rawPath, options = {}) {
         received_commission_cents: recCents,
         commission_status: String(body.commission_status || ex.commission_status),
         received_date: "received_date" in body ? String(body.received_date || "") : ex.received_date,
-        notes: "notes" in body ? String(body.notes || "").trim() : ex.notes,
+        notes: nextNotes,
       };
       const { data } = await sbRest(`sales?id=eq.${sid}`, { method: "PATCH", body: patch, prefer: "return=representation" });
       return { sale: normSale(data[0]) };
@@ -1552,15 +1620,18 @@ export async function dispatchSupabaseApi(rawPath, options = {}) {
     }
     if (method === "POST") {
       const session = await requireSession();
+      const title = String(body.title || "").trim();
+      const content = String(body.content || "").trim();
+      checkSensitivePatterns(title, content);
       const ts = nowIso();
       const { data } = await sbRest("message_templates", {
         method: "POST",
         body: {
           user_id: session.user.id,
           category: String(body.category || "").trim(),
-          title: String(body.title || "").trim(),
+          title,
           tone: String(body.tone || "Consultivo"),
-          content: String(body.content || "").trim(),
+          content,
           is_favorite: Boolean(body.is_favorite),
           usage_count: 0,
           created_at: ts,
@@ -1579,11 +1650,14 @@ export async function dispatchSupabaseApi(rawPath, options = {}) {
       const { data: exList } = await sbRest(`message_templates?id=eq.${tid}&select=*`);
       if (!exList?.[0]) throw new Error("Modelo não encontrado.");
       const ex = exList[0];
+      const nextTitle = String(body.title || ex.title);
+      const nextContent = String(body.content || ex.content);
+      checkSensitivePatterns(nextTitle, nextContent);
       const patch = {
         category: String(body.category || ex.category),
-        title: String(body.title || ex.title),
+        title: nextTitle,
         tone: String(body.tone || ex.tone),
-        content: String(body.content || ex.content),
+        content: nextContent,
         is_favorite: "is_favorite" in body ? Boolean(body.is_favorite) : ex.is_favorite,
         updated_at: nowIso(),
       };
@@ -1632,16 +1706,21 @@ export async function dispatchSupabaseApi(rawPath, options = {}) {
     }
     if (method === "POST") {
       const session = await requireSession();
+      const title = String(body.title || "").trim();
+      const summary = String(body.summary || "").trim();
+      const content = String(body.content || "").trim();
+      const pendingFields = String(body.pending_fields || "").trim();
+      checkSensitivePatterns(title, summary, content, pendingFields);
       const { data } = await sbRest("knowledge_entries", {
         method: "POST",
         body: {
           user_id: session.user.id,
           category: String(body.category || "").trim(),
-          title: String(body.title || "").trim(),
+          title,
           verification_status: String(body.verification_status || "Conceito Geral"),
-          summary: String(body.summary || "").trim(),
-          content: String(body.content || "").trim(),
-          pending_fields: String(body.pending_fields || "").trim(),
+          summary,
+          content,
+          pending_fields: pendingFields,
           updated_at: nowIso(),
         },
         prefer: "return=representation",
@@ -1657,13 +1736,18 @@ export async function dispatchSupabaseApi(rawPath, options = {}) {
       const { data: exList } = await sbRest(`knowledge_entries?id=eq.${kid}&select=*`);
       if (!exList?.[0]) throw new Error("Registro não encontrado.");
       const ex = exList[0];
+      const nextTitle = String(body.title || ex.title);
+      const nextSummary = "summary" in body ? String(body.summary || "").trim() : ex.summary;
+      const nextContent = String(body.content || ex.content);
+      const nextPending = "pending_fields" in body ? String(body.pending_fields || "").trim() : ex.pending_fields;
+      checkSensitivePatterns(nextTitle, nextSummary, nextContent, nextPending);
       const patch = {
         category: String(body.category || ex.category),
-        title: String(body.title || ex.title),
+        title: nextTitle,
         verification_status: String(body.verification_status || ex.verification_status),
-        summary: "summary" in body ? String(body.summary || "").trim() : ex.summary,
-        content: String(body.content || ex.content),
-        pending_fields: "pending_fields" in body ? String(body.pending_fields || "").trim() : ex.pending_fields,
+        summary: nextSummary,
+        content: nextContent,
+        pending_fields: nextPending,
         updated_at: nowIso(),
       };
       const { data } = await sbRest(`knowledge_entries?id=eq.${kid}`, { method: "PATCH", body: patch, prefer: "return=representation" });
@@ -1717,53 +1801,143 @@ export async function dispatchSupabaseApi(rawPath, options = {}) {
     const session = await requireSession();
     const uid = session.user.id;
     const tdata = body?.tables;
-    if (!tdata || typeof tdata !== "object") throw new Error("Arquivo de backup inválido.");
+    if (!tdata || typeof tdata !== "object" || Array.isArray(tdata)) {
+      throw new Error("Arquivo de backup inválido.");
+    }
 
-    // Limpa tabelas do usuário atual antes de importar
+    const BACKUP_ALLOWLISTS = {
+      clients: [
+        "name", "phone", "origin", "product_interest", "stage", "notes",
+        "last_contact_at", "next_followup_at", "loss_reason", "stage_updated_at",
+        "is_demo", "created_at", "updated_at",
+      ],
+      interactions: ["client_id", "channel", "summary", "occurred_at", "created_at"],
+      proposals: [
+        "client_id", "record_type", "label", "product", "partner_bank",
+        "requested_cents", "financed_cents", "monthly_rate", "term_months",
+        "installment_cents", "total_paid_cents", "cet_monthly", "cet_annual",
+        "status", "notes", "created_at",
+      ],
+      followups: [
+        "client_id", "title", "description", "activity_type", "scheduled_at",
+        "priority", "completed", "completed_at", "created_at",
+      ],
+      sales: [
+        "client_id", "client_name", "product", "partner_bank", "operation_cents",
+        "sale_date", "commission_rate", "expected_commission_cents",
+        "received_commission_cents", "commission_status", "received_date",
+        "notes", "is_demo", "created_at",
+      ],
+      message_templates: [
+        "category", "title", "tone", "content", "is_favorite",
+        "usage_count", "created_at", "updated_at",
+      ],
+      knowledge_entries: [
+        "category", "title", "verification_status", "summary", "content",
+        "pending_fields", "updated_at",
+      ],
+      user_settings: ["key", "value"],
+    };
+
+    const ensureObjArray = (val, label) => {
+      if (val === undefined || val === null) return [];
+      if (!Array.isArray(val) || val.some((item) => !item || typeof item !== "object" || Array.isArray(item))) {
+        throw new Error(`Estrutura inválida na tabela '${label}' do backup.`);
+      }
+      return val;
+    };
+
+    const rawClients = ensureObjArray(tdata.clients, "clients");
+    const rawInteractions = ensureObjArray(tdata.interactions, "interactions");
+    const rawProposals = ensureObjArray(tdata.proposals, "proposals");
+    const rawFollowups = ensureObjArray(tdata.followups, "followups");
+    const rawSales = ensureObjArray(tdata.sales, "sales");
+    const rawTemplates = ensureObjArray(tdata.message_templates, "message_templates");
+    const rawKnowledge = ensureObjArray(tdata.knowledge_entries, "knowledge_entries");
+    const rawSettings = ensureObjArray(tdata.user_settings ?? tdata.settings, "user_settings");
+
+    const tsNow = nowIso();
+    const sanitizedClients = rawClients.map((c) => {
+      const clean = pickAllowed(c, BACKUP_ALLOWLISTS.clients);
+      if (!String(clean.name || "").trim()) throw new Error("Backup contém cliente sem nome.");
+      checkSensitivePatterns(clean.name, clean.notes, clean.loss_reason);
+      return {
+        oldId: c.id,
+        row: {
+          ...clean,
+          name: String(clean.name).trim(),
+          stage: STAGES.includes(clean.stage) ? clean.stage : "Novo lead",
+          stage_updated_at: String(clean.stage_updated_at || tsNow),
+          created_at: String(clean.created_at || tsNow),
+          updated_at: String(clean.updated_at || tsNow),
+          is_demo: Boolean(clean.is_demo),
+          user_id: uid,
+        },
+      };
+    });
+
+    const checkListSensitive = (rows, fields) => {
+      for (const r of rows) {
+        checkSensitivePatterns(...fields.map((f) => r[f]));
+      }
+    };
+    checkListSensitive(rawInteractions, ["summary"]);
+    checkListSensitive(rawProposals, ["label", "notes"]);
+    checkListSensitive(rawFollowups, ["title", "description"]);
+    checkListSensitive(rawSales, ["client_name", "notes"]);
+    checkListSensitive(rawTemplates, ["title", "content"]);
+    checkListSensitive(rawKnowledge, ["title", "summary", "content", "pending_fields"]);
+
+    const sanitizedSettings = rawSettings
+      .filter((s) => String(s.key || "").trim())
+      .map((s) => ({
+        user_id: uid,
+        key: String(s.key).trim().slice(0, 80),
+        value: String(s.value ?? ""),
+      }));
+
+    // Somente após validação completa, substitui os dados do usuário atual
     for (const tbl of ["interactions", "proposals", "followups", "sales", "clients", "message_templates", "knowledge_entries", "user_settings"]) {
       await sbRest(`${tbl}?user_id=eq.${uid}`, { method: "DELETE" });
     }
 
     const clientIdMap = new Map();
-    const oldClients = Array.isArray(tdata.clients) ? tdata.clients : [];
-    for (const c of oldClients) {
-      const oldId = c.id;
-      const { id: _ignore, user_id: _u, ...rest } = c;
+    for (const item of sanitizedClients) {
       const { data } = await sbRest("clients", {
         method: "POST",
-        body: { ...rest, is_demo: Boolean(rest.is_demo), user_id: uid },
+        body: item.row,
         prefer: "return=representation",
       });
-      if (oldId && data?.[0]) clientIdMap.set(oldId, data[0].id);
+      if (item.oldId && data?.[0]) clientIdMap.set(item.oldId, data[0].id);
     }
 
     const remapInsert = async (tbl, rows, boolFields = []) => {
-      if (!Array.isArray(rows) || rows.length === 0) return;
+      if (rows.length === 0) return;
+      const allowed = BACKUP_ALLOWLISTS[tbl];
       const mapped = rows.map((r) => {
-        const { id: _ignore, user_id: _u, ...rest } = r;
-        if ("client_id" in rest && rest.client_id !== null) {
-          rest.client_id = clientIdMap.get(rest.client_id) ?? null;
+        const clean = pickAllowed(r, allowed);
+        if ("client_id" in clean && clean.client_id !== null && clean.client_id !== undefined) {
+          clean.client_id = clientIdMap.get(clean.client_id) ?? null;
         }
         for (const bf of boolFields) {
-          if (bf in rest) rest[bf] = Boolean(rest[bf]);
+          if (bf in clean) clean[bf] = Boolean(clean[bf]);
         }
-        return { ...rest, user_id: uid };
+        return { ...clean, user_id: uid };
       });
       await sbRest(tbl, { method: "POST", body: mapped });
     };
 
-    await remapInsert("interactions", tdata.interactions || []);
-    await remapInsert("proposals", tdata.proposals || []);
-    await remapInsert("followups", tdata.followups || [], ["completed"]);
-    await remapInsert("sales", tdata.sales || [], ["is_demo"]);
-    await remapInsert("message_templates", tdata.message_templates || [], ["is_favorite"]);
-    await remapInsert("knowledge_entries", tdata.knowledge_entries || []);
+    await remapInsert("interactions", rawInteractions.filter((r) => clientIdMap.has(r.client_id)));
+    await remapInsert("proposals", rawProposals);
+    await remapInsert("followups", rawFollowups, ["completed"]);
+    await remapInsert("sales", rawSales, ["is_demo"]);
+    await remapInsert("message_templates", rawTemplates, ["is_favorite"]);
+    await remapInsert("knowledge_entries", rawKnowledge);
 
-    const settingsList = tdata.user_settings || tdata.settings || [];
-    if (Array.isArray(settingsList) && settingsList.length > 0) {
+    if (sanitizedSettings.length > 0) {
       await sbRest("user_settings?on_conflict=user_id,key", {
         method: "POST",
-        body: settingsList.map((s) => ({ user_id: uid, key: s.key, value: String(s.value ?? "") })),
+        body: sanitizedSettings,
         prefer: "resolution=merge-duplicates",
       });
     }

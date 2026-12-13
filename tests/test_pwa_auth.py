@@ -186,6 +186,22 @@ class TestPwaAssetsAndAuth(unittest.TestCase):
         )
         self.assertEqual(st_after, 401)
 
+    def test_vercel_security_headers_and_csp(self) -> None:
+        vercel_cfg = json.loads((ROOT_DIR / "vercel.json").read_text(encoding="utf-8"))
+        global_rule = next(
+            (h for h in vercel_cfg.get("headers", []) if h.get("source") == "/(.*)"),
+            None,
+        )
+        self.assertIsNotNone(global_rule)
+        hdrs = {item["key"]: item["value"] for item in global_rule["headers"]}
+        self.assertIn("Content-Security-Policy", hdrs)
+        self.assertIn("Strict-Transport-Security", hdrs)
+        self.assertIn("Permissions-Policy", hdrs)
+        self.assertEqual(hdrs.get("X-Frame-Options"), "DENY")
+        self.assertEqual(hdrs.get("X-Content-Type-Options"), "nosniff")
+        self.assertIn("https://putbbibxwrdriahwaecf.supabase.co", hdrs["Content-Security-Policy"])
+        self.assertIn("frame-ancestors 'none'", hdrs["Content-Security-Policy"])
+
 
 if __name__ == "__main__":
     unittest.main()
