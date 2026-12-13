@@ -366,14 +366,32 @@ async function ensureUserSeeded() {
   return seedCheckPromise;
 }
 
+async function clearDemoDataForCurrentUser() {
+  const { data: demoClients } = await sbRest("clients?is_demo=eq.true&select=id");
+  const ids = (demoClients || []).map((c) => Number(c.id)).filter(Boolean);
+  if (ids.length > 0) {
+    const idList = ids.join(",");
+    await Promise.all([
+      sbRest(`interactions?client_id=in.(${idList})`, { method: "DELETE" }),
+      sbRest(`proposals?client_id=in.(${idList})`, { method: "DELETE" }),
+      sbRest(`followups?client_id=in.(${idList})`, { method: "DELETE" }),
+    ]);
+  }
+  await Promise.all([
+    sbRest("proposals?client_id=is.null&label=ilike.*(Demo)*", { method: "DELETE" }),
+    sbRest("followups?client_id=is.null&title=ilike.*(Demo)*", { method: "DELETE" }),
+    sbRest("sales?is_demo=eq.true", { method: "DELETE" }),
+  ]);
+  await sbRest("clients?is_demo=eq.true", { method: "DELETE" });
+}
+
 async function seedDemoDataForCurrentUser(force = false) {
   const session = await requireSession();
   const uid = session.user.id;
   const ts = nowIso();
 
   if (force) {
-    await sbRest("sales?is_demo=eq.true", { method: "DELETE" });
-    await sbRest("clients?is_demo=eq.true", { method: "DELETE" });
+    await clearDemoDataForCurrentUser();
   }
 
   const { data: existingClients } = await sbRest("clients?select=id&limit=1");
@@ -1832,8 +1850,7 @@ export async function dispatchSupabaseApi(rawPath, options = {}) {
 
   // DEMO CLEAR / SEED & BACKUP IMPORT
   if (path === "/api/demo/clear" && method === "POST") {
-    await sbRest("sales?is_demo=eq.true", { method: "DELETE" });
-    await sbRest("clients?is_demo=eq.true", { method: "DELETE" });
+    await clearDemoDataForCurrentUser();
     return { cleared: true };
   }
 
