@@ -181,6 +181,7 @@ function translateAuthError(msg) {
   if (m.includes("Invalid login credentials")) return "E-mail ou senha incorretos.";
   if (m.includes("Email not confirmed")) return "Confirme seu e-mail no link enviado pelo Supabase antes de entrar.";
   if (m.includes("User already registered")) return "Este e-mail já está cadastrado. Use a aba 'Entrar'.";
+  if (m.includes("Signups not allowed")) return "Novos cadastros estão desativados no painel do Supabase (ative 'Allow new users to sign up').";
   if (m.includes("Password should be at least")) return "A senha deve ter pelo menos 6 caracteres.";
   return m;
 }
@@ -994,6 +995,24 @@ export async function dispatchSupabaseApi(rawPath, options = {}) {
     const session = saveAuthPayload(data);
     seededUserId = null;
     return { authenticated: true, username: session.user.email };
+  }
+
+  if (method === "POST" && path === "/api/auth/signup") {
+    const email = String(body.email || body.username || "").trim();
+    const password = String(body.password || "");
+    if (!email.includes("@")) throw new Error("Informe um e-mail válido para criar a conta.");
+    if (password.length < 6) throw new Error("A senha deve ter pelo menos 6 caracteres.");
+    const data = await sbAuthFetch("/auth/v1/signup", { email, password });
+    if (data?.access_token) {
+      const session = saveAuthPayload(data);
+      seededUserId = null;
+      return { authenticated: true, confirmation_required: false, username: session.user.email };
+    }
+    return {
+      authenticated: false,
+      confirmation_required: true,
+      message: "Conta criada! Verifique seu e-mail para confirmar o cadastro e depois faça login.",
+    };
   }
 
   if (method === "POST" && path === "/api/auth/password") {

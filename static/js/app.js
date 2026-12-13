@@ -288,50 +288,83 @@ function renderAuthScreen(authStatus) {
   const isSupabase = authStatus.mode === "supabase";
 
   if (isSupabase) {
-    body.innerHTML = `
-      <h2 style="margin:0 0 6px;font-size:18px;">Bem-vindo ao NEXO</h2>
-      <p class="muted" style="margin:0 0 14px;font-size:12.5px;">
-        Entre com seu e-mail e senha para manter seu trabalho conectado entre computador e Android.
-      </p>
-      <form id="auth-form" style="display:flex;flex-direction:column;gap:12px;">
-        <div class="field">
-          <label for="auth-email">E-mail</label>
-          <input id="auth-email" type="email" class="input" autocomplete="email" required placeholder="seu@email.com" />
+    let authTab = "login";
+
+    const renderSupabaseAuthForm = () => {
+      const isSignup = authTab === "signup";
+      body.innerHTML = `
+        <div class="tabs" style="margin-bottom:14px;">
+          <button type="button" class="tab-btn ${!isSignup ? "active" : ""}" data-auth-tab="login">Entrar</button>
+          <button type="button" class="tab-btn ${isSignup ? "active" : ""}" data-auth-tab="signup">Criar Conta</button>
         </div>
-        <div class="field">
-          <label for="auth-pass">Senha</label>
-          <input id="auth-pass" type="password" class="input" autocomplete="current-password" minlength="6" required />
-        </div>
-        <div id="auth-error" class="alert alert-danger" style="margin:0;" hidden></div>
-        <button type="submit" id="auth-submit-btn" class="btn btn-primary" style="width:100%;">
-          Entrar no Nexo
-        </button>
-        <p class="muted" style="margin:2px 0 0;font-size:11.5px;text-align:center;">
-          Acesso exclusivo à sua conta pessoal.
+        <h2 style="margin:0 0 6px;font-size:18px;">
+          ${isSignup ? "Criar conta no NEXO" : "Bem-vindo ao NEXO"}
+        </h2>
+        <p class="muted" style="margin:0 0 14px;font-size:12.5px;">
+          ${
+            isSignup
+              ? "Crie sua conta gratuita para usar o Nexo no computador e no Android com seus próprios dados."
+              : "Entre com seu e-mail e senha para manter seu trabalho conectado entre computador e Android."
+          }
         </p>
-      </form>
-    `;
+        <form id="auth-form" style="display:flex;flex-direction:column;gap:12px;">
+          <div class="field">
+            <label for="auth-email">E-mail</label>
+            <input id="auth-email" type="email" class="input" autocomplete="email" required placeholder="seu@email.com" />
+          </div>
+          <div class="field">
+            <label for="auth-pass">Senha (mín. 6 caracteres)</label>
+            <input id="auth-pass" type="password" class="input" autocomplete="${isSignup ? "new-password" : "current-password"}" minlength="6" required />
+          </div>
+          <div id="auth-info" class="alert alert-info" style="margin:0;" hidden></div>
+          <div id="auth-error" class="alert alert-danger" style="margin:0;" hidden></div>
+          <button type="submit" id="auth-submit-btn" class="btn btn-primary" style="width:100%;">
+            ${isSignup ? "Criar conta e entrar" : "Entrar no Nexo"}
+          </button>
+          <p class="muted" style="margin:2px 0 0;font-size:11.5px;text-align:center;">
+            Cada conta possui seus próprios dados isolados com segurança.
+          </p>
+        </form>
+      `;
 
-    const errEl = body.querySelector("#auth-error");
-    const submitBtn = body.querySelector("#auth-submit-btn");
+      body.querySelectorAll("[data-auth-tab]").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          authTab = btn.dataset.authTab;
+          renderSupabaseAuthForm();
+        });
+      });
 
-    body.querySelector("#auth-form").addEventListener("submit", async (e) => {
-      e.preventDefault();
-      errEl.hidden = true;
-      submitBtn.disabled = true;
-      const email = body.querySelector("#auth-email").value.trim();
-      const password = body.querySelector("#auth-pass").value;
-      try {
-        await api("/api/auth/login", { method: "POST", body: { email, password } });
-        screen.hidden = true;
-        await startAuthenticatedApp();
-      } catch (err) {
-        errEl.textContent = err.message;
-        errEl.hidden = false;
-        submitBtn.disabled = false;
-      }
-    });
+      const errEl = body.querySelector("#auth-error");
+      const infoEl = body.querySelector("#auth-info");
+      const submitBtn = body.querySelector("#auth-submit-btn");
 
+      body.querySelector("#auth-form").addEventListener("submit", async (e) => {
+        e.preventDefault();
+        errEl.hidden = true;
+        infoEl.hidden = true;
+        submitBtn.disabled = true;
+        const email = body.querySelector("#auth-email").value.trim();
+        const password = body.querySelector("#auth-pass").value;
+        try {
+          const endpoint = isSignup ? "/api/auth/signup" : "/api/auth/login";
+          const res = await api(endpoint, { method: "POST", body: { email, password } });
+          if (res.confirmation_required) {
+            infoEl.textContent = res.message;
+            infoEl.hidden = false;
+            submitBtn.disabled = false;
+            return;
+          }
+          screen.hidden = true;
+          await startAuthenticatedApp();
+        } catch (err) {
+          errEl.textContent = err.message;
+          errEl.hidden = false;
+          submitBtn.disabled = false;
+        }
+      });
+    };
+
+    renderSupabaseAuthForm();
     screen.hidden = false;
     return;
   }
