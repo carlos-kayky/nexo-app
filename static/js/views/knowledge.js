@@ -59,7 +59,7 @@ export async function renderKnowledge(container, ctx) {
     });
 
     if (filtered.length === 0) {
-      listEl.innerHTML = `<p class="muted">Nenhuma ficha encontrada.</p>`;
+      listEl.innerHTML = `<div class="empty-state field-full"><strong>Nenhuma ficha encontrada</strong><span>Tente outro termo de busca ou crie uma nova ficha.</span></div>`;
       return;
     }
 

@@ -170,6 +170,61 @@ class TestNexoApi(unittest.TestCase):
         _, _, dash_restored = self.call_api("GET", "/api/dashboard")
         self.assertEqual(dash_restored["kpis"]["total_clients"], 10)
 
+    def test_lgpd_opt_out_export_and_anonymization(self) -> None:
+        st_c, _, res_c = self.call_api(
+            "POST",
+            "/api/clients",
+            {
+                "name": "Titular LGPD Teste",
+                "phone": "(11) 98888-7777",
+                "product_interest": "Consignado",
+                "consent_basis": "Consentimento expresso",
+                "opt_out": True,
+                "last_contact_at": "2020-01-01T10:00",
+            },
+        )
+        self.assertEqual(st_c, 201)
+        cid = res_c["client"]["id"]
+        self.assertEqual(res_c["client"]["consent_basis"], "Consentimento expresso")
+        self.assertEqual(res_c["client"]["opt_out"], 1)
+
+        # Cliente com opt_out não deve entrar em alertas de inatividade
+        _, _, boot = self.call_api("GET", "/api/bootstrap")
+        stale_ids = [c["id"] for c in boot["notifications"]["stale_clients"]]
+        self.assertNotIn(cid, stale_ids)
+
+        # Registra venda vinculada ao titular
+        st_s, _, sale_res = self.call_api(
+            "POST",
+            "/api/sales",
+            {
+                "client_id": cid,
+                "product": "Consignado",
+                "partner_bank": "Banco Parceiro Teste",
+                "operation_value": 10000,
+                "sale_date": "2026-12-13",
+                "notes": "Detalhe pessoal teste",
+            },
+        )
+        self.assertEqual(st_s, 201)
+        sid = sale_res["sale"]["id"]
+
+        # Exportação individual (portabilidade LGPD)
+        st_exp, _, exp = self.call_api("GET", f"/api/clients/{cid}/export")
+        self.assertEqual(st_exp, 200)
+        self.assertEqual(exp["client"]["id"], cid)
+        self.assertEqual(len(exp["sales"]), 1)
+
+        # Exclusão do titular deve anonimizar a venda preservando o financeiro
+        st_del, _, _ = self.call_api("DELETE", f"/api/clients/{cid}")
+        self.assertEqual(st_del, 200)
+
+        _, _, sales_after = self.call_api("GET", "/api/sales")
+        target = next(s for s in sales_after["sales"] if s["id"] == sid)
+        self.assertEqual(target["client_name"], "Titular excluído (LGPD)")
+        self.assertEqual(target["notes"], "")
+        self.assertEqual(target["operation_cents"], 1000000)
+
 
 if __name__ == "__main__":
     unittest.main()

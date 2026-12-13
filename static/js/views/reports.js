@@ -59,19 +59,23 @@ export async function renderReports(container, ctx) {
         <select id="rep-type" class="select">
           ${REPORT_LABELS.map((r) => `<option value="${r.id}">${r.label}</option>`).join("")}
         </select>
-        <div style="display:flex;align-items:center;gap:6px;">
-          <label for="rep-start" style="font-size:12px;">De:</label>
-          <input id="rep-start" type="date" class="input" style="width:auto;" />
-        </div>
-        <div style="display:flex;align-items:center;gap:6px;">
-          <label for="rep-end" style="font-size:12px;">Até:</label>
-          <input id="rep-end" type="date" class="input" style="width:auto;" />
+        <div class="toolbar-dates">
+          <div class="toolbar-date-item">
+            <label for="rep-start">De:</label>
+            <input id="rep-start" type="date" class="input" />
+          </div>
+          <div class="toolbar-date-item">
+            <label for="rep-end">Até:</label>
+            <input id="rep-end" type="date" class="input" />
+          </div>
         </div>
         <button id="rep-apply" class="btn btn-outline">Atualizar</button>
         <div class="toolbar-spacer"></div>
-        <a id="rep-csv" class="btn btn-outline" href="#">Exportar CSV</a>
-        <a id="rep-xlsx" class="btn btn-primary" href="#">Exportar Excel</a>
-        <button id="rep-print" class="btn btn-outline">Imprimir / PDF</button>
+        <div class="toolbar-actions">
+          <a id="rep-csv" class="btn btn-outline" href="#">Exportar CSV</a>
+          <a id="rep-xlsx" class="btn btn-primary" href="#">Exportar Excel</a>
+          <button id="rep-print" class="btn btn-outline">Imprimir / PDF</button>
+        </div>
       </div>
     </div>
 

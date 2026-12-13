@@ -32,11 +32,11 @@ export async function renderMessages(container, ctx, params = {}) {
           </select>
         </div>
 
-        <div id="msg-list" class="list-stack" style="max-height:540px;overflow-y:auto;"></div>
+        <div id="msg-list" class="list-stack msg-list-box"></div>
       </div>
 
       <!-- Coluna direita: personalização ao vivo -->
-      <div class="card">
+      <div id="msg-editor-card" class="card">
         <div class="card-header">
           <div>
             <h2 class="card-title">Personalizar e Copiar para WhatsApp</h2>
@@ -149,14 +149,14 @@ export async function renderMessages(container, ctx, params = {}) {
     });
 
     if (filtered.length === 0) {
-      listEl.innerHTML = `<p class="muted">Nenhum modelo encontrado.</p>`;
+      listEl.innerHTML = `<div class="empty-state"><strong>Nenhum modelo encontrado</strong><span>Ajuste a busca ou crie um novo modelo.</span></div>`;
       return;
     }
 
     listEl.innerHTML = filtered
       .map(
         (t) => `
-      <div class="list-item" style="${selectedTemplate?.id === t.id ? "border-color:var(--primary);background:#f4f9fd;" : ""}">
+      <div class="list-item ${selectedTemplate?.id === t.id ? "msg-item-active" : ""}">
         <div style="flex:1;min-width:0;">
           <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
             <span class="badge badge-primary">${esc(t.category)}</span>
@@ -181,6 +181,9 @@ export async function renderMessages(container, ctx, params = {}) {
         selectedTemplate = templates.find((x) => x.id === Number(b.dataset.pick));
         applyPlaceholders();
         renderList();
+        if (window.innerWidth <= 900) {
+          container.querySelector("#msg-editor-card")?.scrollIntoView({ behavior: "smooth", block: "start" });
+        }
       });
     });
 

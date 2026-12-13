@@ -61,18 +61,19 @@ export async function renderKanban(container, ctx) {
                   <div class="kanban-card-title">${esc(c.name)}</div>
                   <div class="kanban-card-meta">
                     ${esc(c.product_interest)} • ${esc(c.origin)}
-                    ${c.is_stale ? `<div><span class="badge badge-danger" style="margin-top:4px;">${c.days_without_contact}d sem contato</span></div>` : ""}
+                    ${c.opt_out ? `<div><span class="badge badge-danger" style="margin-top:4px;">Opt-out (LGPD)</span></div>` : ""}
+                    ${c.is_stale && !c.opt_out ? `<div><span class="badge badge-danger" style="margin-top:4px;">${c.days_without_contact}d sem contato</span></div>` : ""}
                   </div>
                   <div class="muted" style="font-size:11.5px;">
                     Retorno: ${c.next_followup_at ? esc(formatDateTime(c.next_followup_at)) : "Não agendado"}
                   </div>
                   <div class="kanban-card-actions">
-                    <select class="select" style="padding:3px 6px;font-size:11.5px;max-width:132px;" data-move-id="${c.id}" aria-label="Mover etapa de ${esc(c.name)}">
+                    <select class="select" style="padding:3px 26px 3px 6px;font-size:11.5px;max-width:136px;min-height:32px;" data-move-id="${c.id}" aria-label="Mover etapa de ${esc(c.name)}">
                       ${stages.map((s) => `<option value="${esc(s)}" ${s === c.stage ? "selected" : ""}>${esc(s)}</option>`).join("")}
                     </select>
                     <div class="row-actions">
                       ${
-                        sanitizeWhatsAppPhone(c.phone)
+                        !c.opt_out && sanitizeWhatsAppPhone(c.phone)
                           ? `<button class="btn btn-sm btn-whatsapp" data-wa-phone="${esc(c.phone)}" title="Abrir WhatsApp">Zap</button>`
                           : ""
                       }

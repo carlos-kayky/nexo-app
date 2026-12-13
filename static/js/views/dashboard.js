@@ -89,31 +89,31 @@ export async function renderDashboard(container, ctx) {
         <button id="edit-goals-btn" class="btn btn-sm btn-outline">Configurar metas</button>
       </div>
       <div class="grid grid-4">
-        <div>
-          <div style="display:flex;justify-content:space-between;font-size:12.5px;margin-bottom:4px;">
+        <div class="goal-row">
+          <div class="goal-row-head">
             <span>Meta Diária</span>
-            <strong class="tabular-nums">${formatBRL(goals.daily_actual)} / ${formatBRL(goals.daily_goal)}</strong>
+            <strong class="tabular-nums">${formatBRL(goals.daily_actual)} / ${formatBRL(goals.daily_goal)} (${pct(goals.daily_actual, goals.daily_goal).toFixed(0)}%)</strong>
           </div>
           <div class="progress-track"><div class="progress-fill" style="width:${pct(goals.daily_actual, goals.daily_goal).toFixed(1)}%"></div></div>
         </div>
-        <div>
-          <div style="display:flex;justify-content:space-between;font-size:12.5px;margin-bottom:4px;">
+        <div class="goal-row">
+          <div class="goal-row-head">
             <span>Meta Semanal</span>
-            <strong class="tabular-nums">${formatBRL(goals.weekly_actual)} / ${formatBRL(goals.weekly_goal)}</strong>
+            <strong class="tabular-nums">${formatBRL(goals.weekly_actual)} / ${formatBRL(goals.weekly_goal)} (${pct(goals.weekly_actual, goals.weekly_goal).toFixed(0)}%)</strong>
           </div>
           <div class="progress-track"><div class="progress-fill" style="width:${pct(goals.weekly_actual, goals.weekly_goal).toFixed(1)}%"></div></div>
         </div>
-        <div>
-          <div style="display:flex;justify-content:space-between;font-size:12.5px;margin-bottom:4px;">
+        <div class="goal-row">
+          <div class="goal-row-head">
             <span>Meta Mensal (R$)</span>
-            <strong class="tabular-nums">${formatBRL(goals.monthly_actual)} / ${formatBRL(goals.monthly_goal)}</strong>
+            <strong class="tabular-nums">${formatBRL(goals.monthly_actual)} / ${formatBRL(goals.monthly_goal)} (${pct(goals.monthly_actual, goals.monthly_goal).toFixed(0)}%)</strong>
           </div>
           <div class="progress-track"><div class="progress-fill success" style="width:${pct(goals.monthly_actual, goals.monthly_goal).toFixed(1)}%"></div></div>
         </div>
-        <div>
-          <div style="display:flex;justify-content:space-between;font-size:12.5px;margin-bottom:4px;">
+        <div class="goal-row">
+          <div class="goal-row-head">
             <span>Meta Mensal (Contratos)</span>
-            <strong class="tabular-nums">${goals.monthly_deals_actual} / ${goals.monthly_deals_goal}</strong>
+            <strong class="tabular-nums">${goals.monthly_deals_actual} / ${goals.monthly_deals_goal} (${pct(goals.monthly_deals_actual, goals.monthly_deals_goal).toFixed(0)}%)</strong>
           </div>
           <div class="progress-track"><div class="progress-fill success" style="width:${pct(goals.monthly_deals_actual, goals.monthly_deals_goal).toFixed(1)}%"></div></div>
         </div>
@@ -172,12 +172,12 @@ export async function renderDashboard(container, ctx) {
                     </div>
                     <div class="row-actions">
                       ${
-                        sanitizeWhatsAppPhone(c.phone)
+                        !c.opt_out && sanitizeWhatsAppPhone(c.phone)
                           ? `<button class="btn btn-sm btn-whatsapp" data-wa-phone="${esc(c.phone)}" data-wa-name="${esc(c.name)}">${icon("phone", 13)} WhatsApp</button>`
                           : ""
                       }
                       <button class="btn btn-sm btn-outline" data-open-client="${c.id}">Abrir</button>
-                      <button class="btn btn-sm btn-primary" data-msg-client="${c.id}">Mensagem</button>
+                      ${!c.opt_out ? `<button class="btn btn-sm btn-primary" data-msg-client="${c.id}">Mensagem</button>` : ""}
                     </div>
                   </div>
                 `

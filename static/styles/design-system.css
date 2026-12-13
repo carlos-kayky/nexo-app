@@ -826,6 +826,117 @@ h1, h2, h3, h4, .font-display {
 .toast.error { background: var(--danger); }
 .toast.warning { background: var(--warning); }
 
+/* Campo de senha com botão mostrar/ocultar */
+.password-wrap {
+  position: relative;
+  display: flex;
+  align-items: center;
+}
+
+.password-wrap .input {
+  padding-right: 42px;
+}
+
+.password-toggle {
+  position: absolute;
+  right: 4px;
+  top: 50%;
+  transform: translateY(-50%);
+  width: 34px;
+  height: 34px;
+  border: 0;
+  background: transparent;
+  color: var(--text-muted);
+  border-radius: var(--radius-sm);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+}
+
+.password-toggle:hover {
+  color: var(--text);
+  background: var(--surface-subtle);
+}
+
+/* Filtros rápidos (pills 1-toque) */
+.filter-pills {
+  display: flex;
+  flex-wrap: nowrap;
+  gap: 6px;
+  overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
+  scrollbar-width: none;
+  padding-bottom: 4px;
+  margin-bottom: 12px;
+}
+
+.filter-pills::-webkit-scrollbar {
+  display: none;
+}
+
+.filter-pill {
+  flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 12px;
+  min-height: 34px;
+  border-radius: var(--radius-full);
+  border: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--text-muted);
+  font: inherit;
+  font-size: 12.5px;
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+  touch-action: manipulation;
+  transition: background var(--duration) var(--ease), border-color var(--duration) var(--ease), color var(--duration) var(--ease);
+}
+
+.filter-pill:hover {
+  border-color: var(--nexo-border-strong);
+  color: var(--text);
+}
+
+.filter-pill.active {
+  background: var(--nexo-navy-950);
+  border-color: var(--nexo-navy-950);
+  color: #fff;
+}
+
+/* Metas no Dashboard */
+.goal-row {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.goal-row-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 4px 8px;
+  font-size: 12.5px;
+}
+
+.goal-row-head span {
+  color: var(--text-muted);
+}
+
+/* Aviso compacto LGPD no cadastro */
+.auth-lgpd-box {
+  background: var(--surface-subtle);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  padding: 10px 12px;
+  font-size: 11.5px;
+  line-height: 1.45;
+  color: var(--text-muted);
+}
+
 @media (max-width: 640px) {
   .modal-overlay {
     align-items: flex-end;

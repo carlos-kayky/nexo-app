@@ -199,6 +199,12 @@ export function openModal(title, htmlContent, onBind) {
   if (typeof onBind === "function") {
     onBind(bodyEl);
   }
+  if (window.innerWidth > 768) {
+    const firstField = bodyEl.querySelector("input:not([type='hidden']):not([disabled]), select:not([disabled]), textarea:not([disabled])");
+    if (firstField) {
+      setTimeout(() => firstField.focus({ preventScroll: true }), 20);
+    }
+  }
 }
 
 export function closeModal() {

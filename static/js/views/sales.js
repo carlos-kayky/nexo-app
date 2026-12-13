@@ -22,9 +22,9 @@ export async function renderSales(container, ctx) {
     <div id="sales-kpis" class="grid grid-4" style="margin-bottom:16px;"></div>
     <div class="card">
       <div class="toolbar">
-        <div class="field" style="flex-direction:row;align-items:center;gap:8px;">
-          <label for="sales-month" style="margin:0;">Filtrar mês:</label>
-          <input id="sales-month" type="month" class="input" style="width:auto;" />
+        <div class="toolbar-date-item">
+          <label for="sales-month">Mês:</label>
+          <input id="sales-month" type="month" class="input" />
         </div>
         <button id="sales-clear-month" class="btn btn-sm btn-outline">Todos os meses</button>
         <div class="toolbar-spacer"></div>
@@ -65,7 +65,7 @@ export async function renderSales(container, ctx) {
 
     const wrap = container.querySelector("#sales-table-wrap");
     if (sales.length === 0) {
-      wrap.innerHTML = `<p class="muted">Nenhuma venda registrada neste período.</p>`;
+      wrap.innerHTML = `<div class="empty-state"><strong>Nenhuma venda registrada</strong><span>Quando concluir uma operação, clique em "+ Registrar Venda Concluída".</span></div>`;
       return;
     }
 

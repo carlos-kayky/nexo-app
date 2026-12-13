@@ -1,4 +1,5 @@
 import { api, closeModal, esc, formatDateTime, showToast } from "./api.js";
+import { icon } from "./icons.js";
 import { renderDashboard } from "./views/dashboard.js";
 import { openClientDetailModal, openClientFormModal, renderCRM } from "./views/crm.js";
 import { renderKanban } from "./views/kanban.js";
@@ -327,8 +328,18 @@ function renderAuthScreen(authStatus) {
           </div>
           <div class="field">
             <label for="auth-pass">Senha (mín. 6 caracteres)</label>
-            <input id="auth-pass" type="password" class="input" autocomplete="${isSignup ? "new-password" : "current-password"}" minlength="6" required />
+            <div class="password-wrap">
+              <input id="auth-pass" type="password" class="input" autocomplete="${isSignup ? "new-password" : "current-password"}" minlength="6" required />
+              <button type="button" id="auth-pass-toggle" class="password-toggle" aria-label="Mostrar senha" aria-pressed="false">${icon("eye", 16)}</button>
+            </div>
           </div>
+          ${
+            isSignup
+              ? `<div class="auth-lgpd-box">
+                   <strong>Privacidade (LGPD):</strong> Seus dados ficam isolados na sua conta (Supabase RLS + HTTPS) e nunca devem incluir CPF, RG ou senhas bancárias. Você pode exportar ou excluir clientes a qualquer momento.
+                 </div>`
+              : ""
+          }
           <div id="auth-info" class="alert alert-info" style="margin:0;" hidden></div>
           <div id="auth-error" class="alert alert-danger" style="margin:0;" hidden></div>
           <button type="submit" id="auth-submit-btn" class="btn btn-primary" style="width:100%;">
@@ -350,6 +361,18 @@ function renderAuthScreen(authStatus) {
       const errEl = body.querySelector("#auth-error");
       const infoEl = body.querySelector("#auth-info");
       const submitBtn = body.querySelector("#auth-submit-btn");
+      const passInput = body.querySelector("#auth-pass");
+      const passToggle = body.querySelector("#auth-pass-toggle");
+
+      if (passInput && passToggle) {
+        passToggle.addEventListener("click", () => {
+          const showing = passInput.type === "text";
+          passInput.type = showing ? "password" : "text";
+          passToggle.innerHTML = icon(showing ? "eye" : "eyeOff", 16);
+          passToggle.setAttribute("aria-label", showing ? "Mostrar senha" : "Ocultar senha");
+          passToggle.setAttribute("aria-pressed", String(!showing));
+        });
+      }
 
       body.querySelector("#auth-form").addEventListener("submit", async (e) => {
         e.preventDefault();
@@ -653,6 +676,33 @@ function setupGlobalEvents() {
         searchDrop.hidden = true;
       }
     }, 220);
+  });
+
+  document.addEventListener("keydown", (e) => {
+    const modalOverlay = document.getElementById("modal-overlay");
+    if (e.key === "Escape") {
+      if (modalOverlay && !modalOverlay.hidden) {
+        closeModal();
+        return;
+      }
+      notifPop.hidden = true;
+      closeMobileSearch();
+      return;
+    }
+
+    const isCtrlK = (e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k";
+    const isSlash = e.key === "/" && !["INPUT", "TEXTAREA", "SELECT"].includes(document.activeElement?.tagName || "");
+    if (isCtrlK || isSlash) {
+      const authScreen = document.getElementById("auth-screen");
+      if (authScreen && !authScreen.hidden) return;
+      e.preventDefault();
+      if (window.innerWidth <= 640 && searchWrap) {
+        searchWrap.classList.add("mobile-search-open");
+        if (mobileSearchBtn) mobileSearchBtn.setAttribute("aria-expanded", "true");
+      }
+      searchInp.focus();
+      searchInp.select();
+    }
   });
 
   document.addEventListener("click", (e) => {

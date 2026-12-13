@@ -101,7 +101,8 @@ def _compute_notifications(conn: Any, settings: dict[str, str]) -> dict[str, Any
             """
             SELECT id, name, stage, product_interest, last_contact_at, created_at
             FROM clients
-            WHERE stage NOT IN ('Venda concluída', 'Perdido')
+            WHERE opt_out = 0
+              AND stage NOT IN ('Venda concluída', 'Perdido')
               AND substr(COALESCE(NULLIF(last_contact_at, ''), created_at), 1, 10) <= ?
             ORDER BY COALESCE(NULLIF(last_contact_at, ''), created_at) ASC
             """,
@@ -187,9 +188,10 @@ def _build_dashboard(conn: Any) -> dict[str, Any]:
         dict(r)
         for r in conn.execute(
             """
-            SELECT id, name, phone, product_interest, stage, next_followup_at, last_contact_at
+            SELECT id, name, phone, product_interest, stage, next_followup_at, last_contact_at, opt_out
             FROM clients
-            WHERE stage NOT IN ('Venda concluída', 'Perdido')
+            WHERE opt_out = 0
+              AND stage NOT IN ('Venda concluída', 'Perdido')
               AND (next_followup_at != '' OR last_contact_at != '')
             ORDER BY CASE WHEN next_followup_at = '' THEN '9999-12-31' ELSE next_followup_at END ASC
             LIMIT 8
@@ -490,7 +492,8 @@ def dispatch(
                             except ValueError:
                                 days_without = 0
                         is_stale = (
-                            r["stage"] not in ("Venda concluída", "Perdido")
+                            not r.get("opt_out")
+                            and r["stage"] not in ("Venda concluída", "Perdido")
                             and days_without >= stale_days
                         )
                         r["days_without_contact"] = days_without
@@ -515,21 +518,27 @@ def dispatch(
                 last_contact_at = _optional_str(data, "last_contact_at", db.now_iso())
                 next_followup_at = _optional_str(data, "next_followup_at")
                 loss_reason = _optional_str(data, "loss_reason")
-                is_demo = 1 if data.get("is_demo") else 0
+                _check_sensitive_patterns(loss_reason)
+                consent_basis = _optional_str(data, "consent_basis", "Contato solicitado") or "Contato solicitado"
+                opt_out = 1 if data.get("opt_out") else 0
                 ts = db.now_iso()
+                opt_out_at = (_optional_str(data, "opt_out_at") or ts) if opt_out else ""
+                is_demo = 1 if data.get("is_demo") else 0
 
                 with db.get_conn(db_path) as conn:
                     cur = conn.execute(
                         """
                         INSERT INTO clients (
                             name, phone, origin, product_interest, stage, notes,
-                            last_contact_at, next_followup_at, loss_reason, stage_updated_at,
+                            last_contact_at, next_followup_at, loss_reason,
+                            consent_basis, opt_out, opt_out_at, stage_updated_at,
                             is_demo, created_at, updated_at
-                        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                         """,
                         (
                             name, phone, origin, product_interest, stage, notes,
-                            last_contact_at, next_followup_at, loss_reason, ts,
+                            last_contact_at, next_followup_at, loss_reason,
+                            consent_basis, opt_out, opt_out_at, ts,
                             is_demo, ts, ts,
                         ),
                     )
@@ -618,7 +627,18 @@ def dispatch(
                         if "loss_reason" in data
                         else ex["loss_reason"]
                     )
+                    _check_sensitive_patterns(loss_reason)
+                    consent_basis = (
+                        _optional_str(data, "consent_basis", ex.get("consent_basis", "Contato solicitado"))
+                        if "consent_basis" in data
+                        else ex.get("consent_basis", "Contato solicitado")
+                    ) or "Contato solicitado"
+                    opt_out = (1 if data.get("opt_out") else 0) if "opt_out" in data else int(ex.get("opt_out", 0))
                     ts = db.now_iso()
+                    if "opt_out" in data:
+                        opt_out_at = (_optional_str(data, "opt_out_at") or ex.get("opt_out_at") or ts) if opt_out else ""
+                    else:
+                        opt_out_at = ex.get("opt_out_at", "")
                     stage_updated = ts if stage != ex["stage"] else ex["stage_updated_at"]
 
                     conn.execute(
@@ -626,12 +646,14 @@ def dispatch(
                         UPDATE clients
                         SET name = ?, phone = ?, origin = ?, product_interest = ?, stage = ?,
                             notes = ?, last_contact_at = ?, next_followup_at = ?, loss_reason = ?,
+                            consent_basis = ?, opt_out = ?, opt_out_at = ?,
                             stage_updated_at = ?, updated_at = ?
                         WHERE id = ?
                         """,
                         (
                             name, phone, origin, product_interest, stage, notes,
                             last_contact_at, next_followup_at, loss_reason,
+                            consent_basis, opt_out, opt_out_at,
                             stage_updated, ts, cid,
                         ),
                     )
@@ -640,10 +662,49 @@ def dispatch(
 
             if method == "DELETE":
                 with db.get_conn(db_path) as conn:
+                    conn.execute(
+                        "UPDATE sales SET client_name = 'Titular excluído (LGPD)', notes = '' WHERE client_id = ?",
+                        (cid,),
+                    )
                     cur = conn.execute("DELETE FROM clients WHERE id = ?", (cid,))
                     if cur.rowcount == 0:
                         raise ApiError("Cliente não encontrado.", HTTPStatus.NOT_FOUND)
                     return json_resp({"deleted": True, "id": cid})
+
+        m_client_export = re.fullmatch(r"/api/clients/(\d+)/export", path)
+        if m_client_export and method == "GET":
+            cid = int(m_client_export.group(1))
+            with db.get_conn(db_path) as conn:
+                row = conn.execute("SELECT * FROM clients WHERE id = ?", (cid,)).fetchone()
+                if not row:
+                    raise ApiError("Cliente não encontrado.", HTTPStatus.NOT_FOUND)
+                interactions = [
+                    dict(r)
+                    for r in conn.execute("SELECT * FROM interactions WHERE client_id = ? ORDER BY occurred_at DESC", (cid,)).fetchall()
+                ]
+                proposals = [
+                    dict(r)
+                    for r in conn.execute("SELECT * FROM proposals WHERE client_id = ? ORDER BY created_at DESC", (cid,)).fetchall()
+                ]
+                followups = [
+                    dict(r)
+                    for r in conn.execute("SELECT * FROM followups WHERE client_id = ? ORDER BY scheduled_at ASC", (cid,)).fetchall()
+                ]
+                sales_linked = [
+                    dict(r)
+                    for r in conn.execute("SELECT * FROM sales WHERE client_id = ? ORDER BY sale_date DESC", (cid,)).fetchall()
+                ]
+                return json_resp(
+                    {
+                        "exported_at": db.now_iso(),
+                        "lgpd_notice": "Portabilidade individual dos dados do titular (Art. 18, II e V da Lei nº 13.709/2018).",
+                        "client": dict(row),
+                        "interactions": interactions,
+                        "proposals": proposals,
+                        "followups": followups,
+                        "sales": sales_linked,
+                    }
+                )
 
         m_stage = re.fullmatch(r"/api/clients/(\d+)/stage", path)
         if m_stage and method == "PATCH":

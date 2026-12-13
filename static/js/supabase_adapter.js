@@ -305,7 +305,13 @@ async function sbRest(tableAndQuery, { method = "GET", body = undefined, prefer 
 }
 
 function normClient(c) {
-  return { ...c, is_demo: c.is_demo ? 1 : 0 };
+  return {
+    ...c,
+    consent_basis: c.consent_basis || "Contato solicitado",
+    opt_out: c.opt_out ? 1 : 0,
+    opt_out_at: c.opt_out_at || "",
+    is_demo: c.is_demo ? 1 : 0,
+  };
 }
 
 function normFollowup(f) {
@@ -539,7 +545,7 @@ function computeNotifications(clients, followups, settings) {
 
   const cutoffDate = todayStr(-staleDays);
   const staleClients = clients
-    .filter((c) => !["Venda concluída", "Perdido"].includes(c.stage))
+    .filter((c) => !c.opt_out && !["Venda concluída", "Perdido"].includes(c.stage))
     .filter((c) => {
       const ref = (c.last_contact_at || c.created_at || "").slice(0, 10);
       return ref && ref <= cutoffDate;
@@ -572,7 +578,7 @@ function enrichClientRow(c, interactions, proposals, followups, staleDays) {
       daysWithout = Math.max(0, Math.floor((todayMs - refMs) / 86400000));
     }
   }
-  const isStale = !["Venda concluída", "Perdido"].includes(c.stage) && daysWithout >= staleDays;
+  const isStale = !c.opt_out && !["Venda concluída", "Perdido"].includes(c.stage) && daysWithout >= staleDays;
   return {
     ...normClient(c),
     interaction_count: interactions.filter((i) => i.client_id === c.id).length,
@@ -644,7 +650,7 @@ async function buildDashboardData() {
   }));
 
   const needReturn = clients
-    .filter((c) => !["Venda concluída", "Perdido"].includes(c.stage) && (c.next_followup_at || c.last_contact_at))
+    .filter((c) => !c.opt_out && !["Venda concluída", "Perdido"].includes(c.stage) && (c.next_followup_at || c.last_contact_at))
     .sort((a, b) => (a.next_followup_at || "9999-12-31").localeCompare(b.next_followup_at || "9999-12-31"))
     .slice(0, 8);
 
@@ -1101,7 +1107,7 @@ export async function dispatchSupabaseApi(rawPath, options = {}) {
     const session = await requireSession();
     const [settings, clientsRes, followupsRes] = await Promise.all([
       getSettingsMap(),
-      sbRest("clients?select=id,name,stage,product_interest,last_contact_at,created_at,is_demo"),
+      sbRest("clients?select=id,name,stage,product_interest,last_contact_at,created_at,is_demo,opt_out"),
       sbRest("followups?select=id,client_id,title,scheduled_at,priority,completed"),
     ]);
     const clients = clientsRes.data || [];
@@ -1189,6 +1195,9 @@ export async function dispatchSupabaseApi(rawPath, options = {}) {
       const stage = String(body.stage || "Novo lead");
       if (!STAGES.includes(stage)) throw new Error("Etapa de negociação inválida.");
       const ts = nowIso();
+      const consentBasis = String(body.consent_basis || "Contato solicitado").trim() || "Contato solicitado";
+      const optOut = Boolean(body.opt_out);
+      const optOutAt = optOut ? String(body.opt_out_at || ts) : "";
       const row = {
         user_id: session.user.id,
         name,
@@ -1200,6 +1209,9 @@ export async function dispatchSupabaseApi(rawPath, options = {}) {
         last_contact_at: String(body.last_contact_at || ts),
         next_followup_at: String(body.next_followup_at || ""),
         loss_reason: lossReason,
+        consent_basis: consentBasis,
+        opt_out: optOut,
+        opt_out_at: optOutAt,
         stage_updated_at: ts,
         is_demo: Boolean(body.is_demo),
         created_at: ts,
@@ -1259,6 +1271,9 @@ export async function dispatchSupabaseApi(rawPath, options = {}) {
       const stage = "stage" in body ? String(body.stage || ex.stage) : ex.stage;
       if (!STAGES.includes(stage)) throw new Error("Etapa de negociação inválida.");
       const ts = nowIso();
+      const consentBasis = "consent_basis" in body ? (String(body.consent_basis || "Contato solicitado").trim() || "Contato solicitado") : (ex.consent_basis || "Contato solicitado");
+      const optOut = "opt_out" in body ? Boolean(body.opt_out) : Boolean(ex.opt_out);
+      const optOutAt = "opt_out" in body ? (optOut ? String(body.opt_out_at || ex.opt_out_at || ts) : "") : (ex.opt_out_at || "");
       const patch = {
         name,
         phone: "phone" in body ? String(body.phone || "").trim() : ex.phone,
@@ -1269,6 +1284,9 @@ export async function dispatchSupabaseApi(rawPath, options = {}) {
         last_contact_at: "last_contact_at" in body ? String(body.last_contact_at || "") : ex.last_contact_at,
         next_followup_at: "next_followup_at" in body ? String(body.next_followup_at || "") : ex.next_followup_at,
         loss_reason: lossReason,
+        consent_basis: consentBasis,
+        opt_out: optOut,
+        opt_out_at: optOutAt,
         stage_updated_at: stage !== ex.stage ? ts : ex.stage_updated_at,
         updated_at: ts,
       };
@@ -1277,9 +1295,36 @@ export async function dispatchSupabaseApi(rawPath, options = {}) {
     }
 
     if (method === "DELETE") {
+      // Anonimiza referência pessoal em vendas mantendo integridade financeira (LGPD Art. 18, VI)
+      await sbRest(`sales?client_id=eq.${cid}`, {
+        method: "PATCH",
+        body: { client_name: "Titular excluído (LGPD)", notes: "" },
+      });
       await sbRest(`clients?id=eq.${cid}`, { method: "DELETE" });
       return { deleted: true, id: cid };
     }
+  }
+
+  const mClientExport = path.match(/^\/api\/clients\/(\d+)\/export$/);
+  if (mClientExport && method === "GET") {
+    const cid = Number(mClientExport[1]);
+    const [{ data: cls }, { data: ints }, { data: props }, { data: fus }, { data: sls }] = await Promise.all([
+      sbRest(`clients?id=eq.${cid}&select=*`),
+      sbRest(`interactions?client_id=eq.${cid}&select=*&order=occurred_at.desc`),
+      sbRest(`proposals?client_id=eq.${cid}&select=*&order=created_at.desc`),
+      sbRest(`followups?client_id=eq.${cid}&select=*&order=scheduled_at.asc`),
+      sbRest(`sales?client_id=eq.${cid}&select=*&order=sale_date.desc`),
+    ]);
+    if (!cls || cls.length === 0) throw new Error("Cliente não encontrado.");
+    return {
+      exported_at: nowIso(),
+      lgpd_notice: "Portabilidade individual dos dados do titular (Art. 18, II e V da Lei nº 13.709/2018).",
+      client: normClient(cls[0]),
+      interactions: ints || [],
+      proposals: props || [],
+      followups: (fus || []).map(normFollowup),
+      sales: (sls || []).map(normSale),
+    };
   }
 
   const mStage = path.match(/^\/api\/clients\/(\d+)\/stage$/);
@@ -1808,7 +1853,8 @@ export async function dispatchSupabaseApi(rawPath, options = {}) {
     const BACKUP_ALLOWLISTS = {
       clients: [
         "name", "phone", "origin", "product_interest", "stage", "notes",
-        "last_contact_at", "next_followup_at", "loss_reason", "stage_updated_at",
+        "last_contact_at", "next_followup_at", "loss_reason",
+        "consent_basis", "opt_out", "opt_out_at", "stage_updated_at",
         "is_demo", "created_at", "updated_at",
       ],
       interactions: ["client_id", "channel", "summary", "occurred_at", "created_at"],
@@ -1871,6 +1917,9 @@ export async function dispatchSupabaseApi(rawPath, options = {}) {
           created_at: String(clean.created_at || tsNow),
           updated_at: String(clean.updated_at || tsNow),
           is_demo: Boolean(clean.is_demo),
+          opt_out: Boolean(clean.opt_out),
+          consent_basis: String(clean.consent_basis || "Contato solicitado"),
+          opt_out_at: String(clean.opt_out_at || ""),
           user_id: uid,
         },
       };

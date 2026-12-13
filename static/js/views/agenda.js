@@ -164,7 +164,7 @@ export async function renderAgenda(container, ctx) {
       : `Exibindo ${filtered.length} atividade(s)`;
 
     if (filtered.length === 0) {
-      listEl.innerHTML = `<p class="muted">Nenhum compromisso encontrado neste filtro.</p>`;
+      listEl.innerHTML = `<div class="empty-state"><strong>Nenhum compromisso neste filtro</strong><span>Selecione outro filtro ou agende um novo retorno.</span></div>`;
       return;
     }
 

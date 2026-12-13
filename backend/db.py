@@ -101,6 +101,9 @@ CREATE TABLE IF NOT EXISTS clients (
     last_contact_at TEXT DEFAULT '',
     next_followup_at TEXT DEFAULT '',
     loss_reason TEXT DEFAULT '',
+    consent_basis TEXT NOT NULL DEFAULT 'Contato solicitado',
+    opt_out INTEGER NOT NULL DEFAULT 0,
+    opt_out_at TEXT NOT NULL DEFAULT '',
     stage_updated_at TEXT NOT NULL,
     is_demo INTEGER NOT NULL DEFAULT 0,
     created_at TEXT NOT NULL,
@@ -262,6 +265,13 @@ def get_conn(db_path: Path | str = DEFAULT_DB_PATH) -> Iterator[sqlite3.Connecti
 def init_db(db_path: Path | str = DEFAULT_DB_PATH, seed_demo: bool = True) -> None:
     with get_conn(db_path) as conn:
         conn.executescript(SCHEMA_SQL)
+        existing_cols = {r["name"] for r in conn.execute("PRAGMA table_info(clients)").fetchall()}
+        if "consent_basis" not in existing_cols:
+            conn.execute("ALTER TABLE clients ADD COLUMN consent_basis TEXT NOT NULL DEFAULT 'Contato solicitado'")
+        if "opt_out" not in existing_cols:
+            conn.execute("ALTER TABLE clients ADD COLUMN opt_out INTEGER NOT NULL DEFAULT 0")
+        if "opt_out_at" not in existing_cols:
+            conn.execute("ALTER TABLE clients ADD COLUMN opt_out_at TEXT NOT NULL DEFAULT ''")
         for key, value in DEFAULT_SETTINGS.items():
             conn.execute(
                 "INSERT OR IGNORE INTO settings (key, value) VALUES (?, ?)",

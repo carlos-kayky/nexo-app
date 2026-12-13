@@ -1,4 +1,5 @@
 import { api, downloadSupabaseBackupJson, esc, isSupabaseMode, showToast } from "../api.js";
+import { icon } from "../icons.js";
 
 export async function renderSettings(container, ctx) {
   const [authStatus, dashData] = await Promise.all([api("/api/auth/status"), api("/api/dashboard")]);
@@ -83,7 +84,10 @@ export async function renderSettings(container, ctx) {
           </div>
           <div class="field">
             <label for="sa-pass">${authStatus.auth_configured ? "Nova Senha (mín. 6 caracteres)" : "Criar Senha (mín. 6 caracteres)"}</label>
-            <input id="sa-pass" type="password" class="input" minlength="6" required placeholder="••••••" />
+            <div class="password-wrap">
+              <input id="sa-pass" type="password" class="input" minlength="6" required placeholder="••••••" />
+              <button type="button" id="sa-pass-toggle" class="password-toggle" aria-label="Mostrar senha" aria-pressed="false">${icon("eye", 16)}</button>
+            </div>
           </div>
           <div class="field-full form-actions" style="justify-content:space-between;flex-wrap:wrap;">
             <div class="row-actions">
@@ -163,6 +167,18 @@ export async function renderSettings(container, ctx) {
       showToast(err.message, "error");
     }
   });
+
+  const saPass = container.querySelector("#sa-pass");
+  const saToggle = container.querySelector("#sa-pass-toggle");
+  if (saPass && saToggle) {
+    saToggle.addEventListener("click", () => {
+      const showing = saPass.type === "text";
+      saPass.type = showing ? "password" : "text";
+      saToggle.innerHTML = icon(showing ? "eye" : "eyeOff", 16);
+      saToggle.setAttribute("aria-label", showing ? "Mostrar senha" : "Ocultar senha");
+      saToggle.setAttribute("aria-pressed", String(!showing));
+    });
+  }
 
   container.querySelector("#set-auth-form").addEventListener("submit", async (e) => {
     e.preventDefault();
