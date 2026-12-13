@@ -5,7 +5,7 @@
  * - Dados comerciais são sempre sincronizados diretamente com o Supabase.
  */
 
-const CACHE_SHELL = "nexo-shell-v2";
+const CACHE_SHELL = "nexo-shell-v3";
 
 const APP_SHELL_ASSETS = [
   "/",

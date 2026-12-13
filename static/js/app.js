@@ -195,14 +195,27 @@ async function renderCurrentRoute() {
     btn.classList.toggle("active", btn.dataset.route === state.route);
   });
   updateBottomNav();
+  closeMobileSearch();
 
   const content = document.getElementById("app-content");
+  content.classList.remove("route-enter");
   content.innerHTML = `<div class="loading-box">Carregando ${esc(meta.title)}...</div>`;
   try {
     await meta.render(content, ctx, state.routeParams);
+    void content.offsetWidth;
+    content.classList.add("route-enter");
   } catch (err) {
     content.innerHTML = `<div class="alert alert-danger">Erro ao carregar tela: ${esc(err.message)}</div>`;
   }
+}
+
+function closeMobileSearch() {
+  const wrap = document.querySelector(".global-search-wrap");
+  const btn = document.getElementById("mobile-search-btn");
+  const drop = document.getElementById("global-search-results");
+  if (wrap) wrap.classList.remove("mobile-search-open");
+  if (btn) btn.setAttribute("aria-expanded", "false");
+  if (drop) drop.hidden = true;
 }
 
 function openMobileSidebar() {
@@ -293,21 +306,21 @@ function renderAuthScreen(authStatus) {
     const renderSupabaseAuthForm = () => {
       const isSignup = authTab === "signup";
       body.innerHTML = `
-        <div class="tabs" style="margin-bottom:14px;">
+        <div class="tabs tabs-segmented">
           <button type="button" class="tab-btn ${!isSignup ? "active" : ""}" data-auth-tab="login">Entrar</button>
           <button type="button" class="tab-btn ${isSignup ? "active" : ""}" data-auth-tab="signup">Criar Conta</button>
         </div>
-        <h2 style="margin:0 0 6px;font-size:18px;">
+        <h2 class="auth-title">
           ${isSignup ? "Criar conta no NEXO" : "Bem-vindo ao NEXO"}
         </h2>
-        <p class="muted" style="margin:0 0 14px;font-size:12.5px;">
+        <p class="auth-desc">
           ${
             isSignup
               ? "Crie sua conta gratuita para usar o Nexo no computador e no Android com seus próprios dados."
               : "Entre com seu e-mail e senha para manter seu trabalho conectado entre computador e Android."
           }
         </p>
-        <form id="auth-form" style="display:flex;flex-direction:column;gap:12px;">
+        <form id="auth-form" class="auth-form">
           <div class="field">
             <label for="auth-email">E-mail</label>
             <input id="auth-email" type="email" class="input" autocomplete="email" required placeholder="seu@email.com" />
@@ -321,7 +334,7 @@ function renderAuthScreen(authStatus) {
           <button type="submit" id="auth-submit-btn" class="btn btn-primary" style="width:100%;">
             ${isSignup ? "Criar conta e entrar" : "Entrar no Nexo"}
           </button>
-          <p class="muted" style="margin:2px 0 0;font-size:11.5px;text-align:center;">
+          <p class="auth-footnote">
             Cada conta possui seus próprios dados isolados com segurança.
           </p>
         </form>
@@ -527,9 +540,29 @@ function setupGlobalEvents() {
   });
 
   // Busca global
+  const searchWrap = document.querySelector(".global-search-wrap");
+  const mobileSearchBtn = document.getElementById("mobile-search-btn");
   const searchInp = document.getElementById("global-search-input");
   const searchDrop = document.getElementById("global-search-results");
   let timer = null;
+
+  if (mobileSearchBtn && searchWrap) {
+    mobileSearchBtn.addEventListener("click", (e) => {
+      e.stopPropagation();
+      const willOpen = !searchWrap.classList.contains("mobile-search-open");
+      if (willOpen) {
+        searchWrap.classList.add("mobile-search-open");
+        mobileSearchBtn.setAttribute("aria-expanded", "true");
+        setTimeout(() => searchInp.focus(), 20);
+      } else {
+        closeMobileSearch();
+      }
+    });
+  }
+
+  searchInp.addEventListener("keydown", (e) => {
+    if (e.key === "Escape") closeMobileSearch();
+  });
 
   searchInp.addEventListener("input", () => {
     clearTimeout(timer);
@@ -624,7 +657,9 @@ function setupGlobalEvents() {
 
   document.addEventListener("click", (e) => {
     if (!e.target.closest(".notif-wrap")) notifPop.hidden = true;
-    if (!e.target.closest(".global-search-wrap")) searchDrop.hidden = true;
+    if (!e.target.closest(".global-search-wrap") && !e.target.closest("#mobile-search-btn")) {
+      closeMobileSearch();
+    }
   });
 
   window.addEventListener("hashchange", () => {
