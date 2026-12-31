@@ -23,8 +23,8 @@ Assistente pessoal de produtividade e gestão comercial com **Nexo AI** integrad
 
 ## 2. Como Configurar Conta Única e Publicar na Vercel
 
-1. **Conta única no Supabase:** no [Supabase Dashboard](https://supabase.com/dashboard), desative *Allow new users to sign up* em **Authentication** e crie seu usuário pessoal em **Authentication → Users → Add user** com **Auto Confirm User**.
-2. **Publicar na Vercel:** envie o projeto para um repositório privado no GitHub e importe na [Vercel](https://vercel.com) (ou rode `npx vercel --prod`). O arquivo [vercel.json](vercel.json) já publica `static/` com HTTPS automático. Depois adicione a URL `https://seu-projeto.vercel.app` em **Authentication → URL Configuration → Site URL** no Supabase.
+1. **Supabase:** crie um projeto no [Supabase Dashboard](https://supabase.com/dashboard), aplique as migrations em `supabase/migrations/` e configure a URL e a chave publishable em `static/js/supabase_config.js`.
+2. **Publicar na Vercel:** envie o projeto para o GitHub e importe na [Vercel](https://vercel.com) (ou rode `npx vercel --prod`). O arquivo [vercel.json](vercel.json) já publica `static/` com HTTPS automático e cabeçalhos de segurança. Depois adicione sua URL `https://seu-projeto.vercel.app` em **Authentication → URL Configuration → Site URL** no Supabase.
 3. **Instalar no Android:** abra a URL HTTPS da Vercel no **Google Chrome**, entre com seu e-mail e senha e toque em **Mais → Instalar App** (ou `⋮ → Instalar aplicativo`).
 4. **Uso local no computador:** execute `iniciar.bat` (ou `python app.py`) e acesse `http://127.0.0.1:8080`.
 
